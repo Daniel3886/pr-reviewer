@@ -1,0 +1,12 @@
+{
+  "default_model": "sonnet",
+  "models": {
+    "deep": "opus",
+    "cheap": "haiku",
+    "gpt": "openai/gpt-5",
+    "gemini": "google/gemini-2.5-pro"
+  },
+  "ignore": ["docs/**", "**/*.generated.ts"],
+  "instructions": "This is a TypeScript service. Pay extra attention to input validation on HTTP handlers and to database transactions.",
+  "max_turns": 40
+}

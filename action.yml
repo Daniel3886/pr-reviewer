@@ -1,0 +1,63 @@
+name: AI PR Reviewer
+description: Review pull requests on demand with Claude (via your subscription) or any OpenRouter model. Comment `/review model=<name>` on a PR.
+branding:
+  icon: eye
+  color: purple
+
+inputs:
+  claude_code_oauth_token:
+    description: Token from `claude setup-token` (uses your Claude Pro/Max plan). Needed for Claude models.
+    required: false
+  anthropic_api_key:
+    description: Alternative to the OAuth token for Claude models (pay per token).
+    required: false
+  openrouter_api_key:
+    description: OpenRouter key, needed only for non-Claude models (GPT, Gemini, ...).
+    required: false
+  github_token:
+    description: Token used to read the PR and post the review.
+    default: ${{ github.token }}
+  trigger:
+    description: Comment prefix that starts a review.
+    default: /review
+  allowed_associations:
+    description: Comma-separated commenter roles allowed to trigger a review.
+    default: OWNER,MEMBER,COLLABORATOR
+  claude_code_version:
+    description: npm version of @anthropic-ai/claude-code to install if it is not already present.
+    default: latest
+
+runs:
+  using: composite
+  steps:
+    - name: Check command
+      id: gate
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/src/main.mjs" gate
+      env:
+        GITHUB_TOKEN: ${{ inputs.github_token }}
+        TRIGGER: ${{ inputs.trigger }}
+        ALLOWED_ASSOCIATIONS: ${{ inputs.allowed_associations }}
+
+    - name: Check out PR head
+      if: steps.gate.outputs.run == 'true'
+      uses: actions/checkout@v4
+      with:
+        ref: refs/pull/${{ steps.gate.outputs.pr_number }}/head
+        persist-credentials: false
+        fetch-depth: 1
+
+    - name: Review
+      if: steps.gate.outputs.run == 'true'
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/src/main.mjs" review
+      env:
+        GITHUB_TOKEN: ${{ inputs.github_token }}
+        PR_NUMBER: ${{ steps.gate.outputs.pr_number }}
+        COMMENT_ID: ${{ steps.gate.outputs.comment_id }}
+        MODEL: ${{ steps.gate.outputs.model }}
+        FOCUS: ${{ steps.gate.outputs.focus }}
+        CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.claude_code_oauth_token }}
+        ANTHROPIC_API_KEY: ${{ inputs.anthropic_api_key }}
+        OPENROUTER_API_KEY: ${{ inputs.openrouter_api_key }}
+        CLAUDE_CODE_VERSION: ${{ inputs.claude_code_version }}

@@ -1,0 +1,12 @@
+{
+  "name": "ai-pr-reviewer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "On-demand PR review with Claude (subscription) or any OpenRouter model, as a GitHub Action.",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "review": "node src/main.mjs local"
+  }
+}
