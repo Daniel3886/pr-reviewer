@@ -6,7 +6,7 @@ branding:
 
 inputs:
   action:
-    description: "What to run: review, chat (reply in a review thread) or ask (/ask)."
+    description: "What to run: review, chat (reply in a review thread), ask (/ask) or resolve (/review resolve)."
     default: review
   review_comment_id:
     description: Review comment that triggered a chat reply.

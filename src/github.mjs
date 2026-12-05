@@ -136,6 +136,10 @@ export class GitHub {
     return this.request('POST', `/repos/${repo}/pulls/comments/${commentId}/reactions`, { body: { content } }).catch(() => null);
   }
 
+  listReviewCommentsForReview(repo, number, reviewId) {
+    return this.paginate(`/repos/${repo}/pulls/${number}/reviews/${reviewId}/comments`);
+  }
+
   createReview(repo, number, review) {
     return this.request('POST', `/repos/${repo}/pulls/${number}/reviews`, { body: review });
   }

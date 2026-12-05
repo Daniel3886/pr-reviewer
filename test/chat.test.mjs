@@ -22,6 +22,13 @@ function fakeGh() {
     getPullDiff: async () => 'diff --git a/a.js b/a.js',
     replyToReviewComment: async (_r, n, id, body) => log.push(['reply', id, body]),
     comment: async (_r, n, body) => log.push(['comment', body]),
+    updateComment: async (_r, id, body) => log.push(['update', id, body]),
+    graphql: async (q, v) => {
+      if (q.startsWith('mutation')) { log.push(['resolve', v.id]); return {}; }
+      return { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [
+        { id: 'T100', isResolved: false, isOutdated: false, comments: { nodes: [{ databaseId: 100, author: { login: 'github-actions' }, body: '<!-- prr -->' }] } },
+      ] } } } };
+    },
   };
 }
 
@@ -86,4 +93,16 @@ test('/ask posts a PR comment quoting the question', async () => {
   await runChat({ gh, repo: 'o/r', number: 5, kind: 'ask', question: 'why async?', repoDir: '/tmp', env: {}, botLogins: [BOT], post: true, modelRunner: model, modelName: 'haiku' });
   assert.equal(gh.log[0][0], 'comment');
   assert.match(gh.log[0][1], /^> why async\?\n\nBecause of X\./);
+});
+
+test('chat resolves the thread when the bot withdraws the point', async () => {
+  const gh = fakeGh();
+  const model = async () => ({ output: { reply: 'Right, withdrawn.', resolve_thread: true }, usage: {} });
+  const r = await runChat({ gh, repo: 'o/r', number: 5, kind: 'thread', reviewCommentId: 101, repoDir: '/tmp', env: {}, botLogins: [BOT], post: true, modelRunner: model, modelName: 'haiku' });
+  assert.ok(r.resolvedThread);
+  assert.deepEqual(gh.log.find((l) => l[0] === 'resolve'), ['resolve', 'T100']);
+
+  const gh2 = fakeGh();
+  await runChat({ gh: gh2, repo: 'o/r', number: 5, kind: 'thread', reviewCommentId: 101, repoDir: '/tmp', env: {}, botLogins: [BOT], post: true, modelRunner: async () => ({ output: { reply: 'No, still a bug.', resolve_thread: false }, usage: {} }), modelName: 'haiku' });
+  assert.ok(!gh2.log.some((l) => l[0] === 'resolve'));
 });

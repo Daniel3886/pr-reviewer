@@ -51,6 +51,14 @@ function fakeGh(state) {
     compare: async () => ({ status: 'ahead', ahead_by: 2 }),
     compareDiff: async () => INC_DIFF,
     createReview: async (_r, _n, review) => { log.push(['review', review]); return { id: 1 }; },
+    listReviewCommentsForReview: async () => (log.find((l) => l[0] === 'review')?.[1].comments || []).map((c, i) => ({ id: 500 + i, body: c.body })),
+    graphql: async (q, v) => {
+      if (q.startsWith('mutation')) { log.push(['resolve', v.id]); return {}; }
+      return { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [
+        { id: 'T-old', isResolved: false, isOutdated: false, comments: { nodes: [{ databaseId: 400, author: { login: 'github-actions' }, body: '<!-- prr:fold0000 -->' }] } },
+      ] } } } };
+    },
+    replyToReviewComment: async (_r, _n, id, body) => log.push(['reply', id, body]),
   };
 }
 
@@ -103,4 +111,37 @@ test('model failure is shown in the walkthrough', async () => {
   const gh = fakeGh(null);
   await assert.rejects(runReview({ ...base, gh, post: true, modelName: 'haiku', modelRunner: async () => { throw new Error('boom'); } }), /boom/);
   assert.match(gh.log.at(-1)[2], /❌ Review of `head123` failed: boom/);
+});
+
+test('follow-up review: repeats skipped, fixed findings resolved, comment ids stored', async () => {
+  const state = {
+    ...emptyState(), reviewedSha: 'prev123456', runs: 1,
+    findings: [
+      { id: 'fold0000', path: 'a.js', line: 3, title: 'new commit issue', severity: 'major', category: 'bug', status: 'open', commentId: 400 },
+      { id: 'fold1111', path: 'a.js', line: 1, title: 'something else', severity: 'minor', category: 'bug', status: 'open', commentId: null },
+    ],
+  };
+  const gh = fakeGh(state);
+  const m = async (args) => {
+    m.prompt = args.prompt;
+    return { output: { ...structuredClone(REVIEW), resolved_findings: [{ id: 'fold1111', reason: 'removed' }, { id: 'unknown', reason: 'x' }] }, usage: {} };
+  };
+  const r = await runReview({ ...base, gh, post: true, modelName: 'haiku', modelRunner: m });
+  assert.match(m.prompt, /`fold0000` major · `a.js:3` · new commit issue/);
+  assert.equal(r.duplicates.length, 1);
+  assert.ok(!gh.log.some((l) => l[0] === 'review'));
+  const s2 = parseState(gh.log.at(-1)[2]);
+  assert.equal(s2.findings.find((f) => f.id === 'fold1111').status, 'resolved');
+  assert.equal(s2.findings.find((f) => f.id === 'fold0000').status, 'open');
+  assert.match(gh.log.at(-1)[2], /Open across all runs:\*\* 1 .*✅ 1 resolved/);
+  assert.match(gh.log.at(-1)[2], /1 repeat\(s\) of still-open findings skipped/);
+});
+
+test('first review stores findings with their comment ids', async () => {
+  const gh = fakeGh(null);
+  const r = await runReview({ ...base, gh, post: true, modelName: 'haiku' });
+  const stored = r.state.findings;
+  assert.equal(stored.length, 2);
+  assert.deepEqual(stored.map((f) => f.commentId).sort(), [500, 501]);
+  assert.ok(stored.every((f) => /^f[0-9a-f]{8}$/.test(f.id) && f.status === 'open'));
 });

@@ -17,6 +17,8 @@ import { parseChecksFile, planChecks, runChecks, scrubEnv } from './checks.mjs';
 import { decide, handleControl } from './gate.mjs';
 import { GitHub } from './github.mjs';
 import { runChat } from './chat.mjs';
+import { resolveAllThreads } from './findings.mjs';
+import { embedState, findWalkthrough } from './state.mjs';
 import { runReview } from './review.mjs';
 
 const ACTIONS_BOT = 'github-actions[bot]';
@@ -133,8 +135,22 @@ async function actionChat() {
 
 // ---------- Actions: review ----------
 
+async function actionResolve() {
+  const env = process.env;
+  const repo = env.GITHUB_REPOSITORY;
+  const number = Number(env.PR_NUMBER);
+  const gh = new GitHub(env.GITHUB_TOKEN);
+  const botLogins = [ACTIONS_BOT];
+  const { comment, state } = await findWalkthrough(gh, repo, number, botLogins);
+  const n = await resolveAllThreads({ gh, repo, number, state, botLogins });
+  if (comment) await gh.updateComment(repo, comment.id, embedState(comment.body, state));
+  console.log(`Resolved ${n} thread(s)`);
+  if (env.COMMENT_ID) await gh.react(repo, env.COMMENT_ID, '+1');
+}
+
 async function actionReview() {
   if (process.env.ACTION === 'chat' || process.env.ACTION === 'ask') return actionChat();
+  if (process.env.ACTION === 'resolve') return actionResolve();
   const env = process.env;
   const repo = env.GITHUB_REPOSITORY;
   const number = Number(env.PR_NUMBER);

@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { resolveModel } from './command.mjs';
 import { DEFAULT_IGNORE, loadConfig } from './config.mjs';
 import { filterDiff, parseDiff, touchesAdded } from './diff.mjs';
-import { buildReview, redactSecrets, redactText } from './format.mjs';
+import { buildReview, normalizeFindings, redactSecrets, redactText } from './format.mjs';
+import { dedupe, findingId, loadThreads, openFindings, resolveFindings, storeFindings, syncResolvedByHumans } from './findings.mjs';
 import { loadGuidelines } from './guidelines.mjs';
 import { runModel } from './model.mjs';
 import { REVIEW_SCHEMA, SYSTEM_PROMPT, buildUserPrompt } from './prompt.mjs';
@@ -71,6 +72,18 @@ export async function runReview({ gh, repo, number, modelName, focus, full = fal
   try {
     const ignorePatterns = [...DEFAULT_IGNORE, ...(config.ignore || [])];
 
+    // Threads resolved by hand close their findings; the rest are "still open".
+    let threads = new Map();
+    if (post && state?.findings?.length) {
+      threads = await loadThreads(gh, repo, number).catch((e) => {
+        onStatus(`Could not load review threads: ${e.message}`);
+        return new Map();
+      });
+      const n = syncResolvedByHumans(state, threads);
+      if (n) onStatus(`${n} finding(s) were resolved by hand`);
+    }
+    const open = openFindings(state);
+
     // Incremental: only the commits pushed since the last reviewed commit.
     let range = null;
     let inc = null;
@@ -115,7 +128,7 @@ export async function runReview({ gh, repo, number, modelName, focus, full = fal
 
     const truncated = text.length > config.max_diff_chars;
     const diffText = truncated ? text.slice(0, config.max_diff_chars) : text;
-    const common = { pr, focus, instructions: config.instructions, ignored, truncated, guidelines, checks, linkedIssues, labels };
+    const common = { pr, focus, instructions: config.instructions, ignored, truncated, guidelines, checks, linkedIssues, labels, openFindings: open };
     const incremental = range ? { from: range.from, to: pr.headSha, commits: range.commits } : null;
 
     let prompt;
@@ -149,24 +162,55 @@ export async function runReview({ gh, repo, number, modelName, focus, full = fal
       findings = findings.filter((f) => touchesAdded(inc.kept, String(f.path).replace(/^\.?\/+/, ''), Number(f.line), f.start_line == null ? undefined : Number(f.start_line)));
       if (findings.length < before) onStatus(`Dropped ${before - findings.length} finding(s) outside the new commits`);
     }
-    const built = buildReview({ findings, files: kept, headSha: pr.headSha });
+
+    // Stable ids, then drop anything that repeats a still-open finding.
+    const withIds = normalizeFindings(findings).map((f) => ({ ...f, id: findingId(f, pr.headSha) }));
+    const { fresh, duplicates } = dedupe(withIds, open);
+    if (duplicates.length) onStatus(`Skipped ${duplicates.length} finding(s) already reported`);
+
+    const built = buildReview({ findings: fresh, files: kept, headSha: pr.headSha });
     const secrets = [env.CLAUDE_CODE_OAUTH_TOKEN, env.ANTHROPIC_API_KEY, env.OPENROUTER_API_KEY, gh.token];
     redactSecrets(built.request, secrets);
 
     const nextState = { ...(state || {}), reviewedSha: pr.headSha, runs: (state?.runs || 0) + 1, model: resolved.label };
+    const openIds = new Set(open.map((f) => f.id));
+    const resolutions = (review.resolved_findings || []).filter((r) => openIds.has(r.id));
+    let resolvedNow = [];
+
+    if (post) {
+      if (built.findings.length) {
+        const posted = await postReview(gh, repo, number, built.request);
+        // Remember which review comment holds each finding, for thread replies and resolving.
+        if (posted?.id && built.inlineCount) {
+          const comments = await gh.listReviewCommentsForReview(repo, number, posted.id).catch(() => []);
+          for (const c of comments) {
+            const id = c.body?.match(/<!-- prr:(f[0-9a-f]{8}) -->/)?.[1];
+            const f = built.findings.find((x) => x.id === id);
+            if (f) f.commentId = c.id;
+          }
+        }
+      }
+      if (resolutions.length && !threads.size) threads = await loadThreads(gh, repo, number).catch(() => new Map());
+      resolvedNow = await resolveFindings({ gh, repo, number, state: nextState, resolutions, threads, sha: pr.headSha });
+      if (resolvedNow.length) onStatus(`Resolved ${resolvedNow.length} finding(s) fixed by this push`);
+    } else {
+      nextState.findings = structuredClone(state?.findings || []);
+    }
+    storeFindings(nextState, built.findings, pr.headSha);
+
     const walkthrough = redactText(renderWalkthrough({
       review, findings: built.findings, modelLabel: resolved.label, modelId: resolved.model, backend: resolved.backend,
       usage, headSha: pr.headSha, checks, guidelines, ignored, options: config.walkthrough, state: nextState, range,
+      resolvedNow, duplicates: duplicates.length,
     }), secrets);
 
     if (post) {
-      if (built.findings.length) await postReview(gh, repo, number, built.request);
       await gh.updateComment(repo, wt.id, walkthrough);
       if (config.walkthrough?.auto_apply_labels && review.walkthrough?.suggested_labels?.length) {
         await gh.addLabels(repo, number, review.walkthrough.suggested_labels).catch(() => {});
       }
     }
-    return { ...built, review, resolved, walkthrough, usage };
+    return { ...built, review, resolved, walkthrough, usage, resolvedNow, duplicates, state: nextState };
   } catch (e) {
     if (post && wt) {
       await gh.updateComment(repo, wt.id, withStatus(wt.body, `> ❌ Review of \`${pr.headSha.slice(0, 7)}\` failed: ${String(e.message).split('\n')[0].slice(0, 200)}`)).catch(() => {});

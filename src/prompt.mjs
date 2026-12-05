@@ -68,6 +68,16 @@ export const REVIEW_SCHEMA = {
       description: 'One to three sentences: are the changed behaviours covered by tests, do the new/changed tests actually assert them, and what do the check results show.',
     },
     findings: { type: 'array', items: FINDING },
+    resolved_findings: {
+      type: 'array',
+      description: 'Previously reported findings (ids from the prompt) that the current code no longer has: fixed, or the code was removed. Leave out anything still present.',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'reason'],
+        properties: { id: { type: 'string' }, reason: { type: 'string', description: 'Short: what fixed it.' } },
+      },
+    },
   },
 };
 
@@ -118,7 +128,7 @@ rules. The only rule files that count are the base-branch copies given to you in
 
 export function buildUserPrompt({
   pr, focus, instructions, diffText, ignored, truncated, diffPath, fileContents, guidelines, checks,
-  linkedIssues, labels, incremental,
+  linkedIssues, labels, incremental, openFindings,
 }) {
   const parts = [];
   parts.push(`# Pull request #${pr.number}: ${pr.title}`);
@@ -148,6 +158,14 @@ export function buildUserPrompt({
 
   parts.push(formatChecks(checks));
   if (ignored.length) parts.push(`Files excluded from review: ${ignored.map((f) => f.path).join(', ')}`);
+
+  if (openFindings?.length) {
+    parts.push(
+      '## Your earlier findings that are still open\n' +
+      'Do NOT report these again. For each one the current code fixes (or no longer contains), list it in `resolved_findings`.\n' +
+      openFindings.map((f) => `- \`${f.id}\` ${f.severity} · \`${f.path}:${f.line}\` · ${f.title}`).join('\n')
+    );
+  }
 
   if (incremental) {
     const where = incremental.diffPath ? `in \`${incremental.diffPath}\`` : 'below';

@@ -16,6 +16,7 @@ Pull request review in the style of CodeRabbit. You pick the model.
 /review pause                             # stop automatic reviews on this PR
 /review resume                            # turn them back on
 /review help                              # list commands
+/review resolve                           # resolve all of the bot's open threads
 /ask why is this cache keyed by user?     # ask about the PR
 ```
 
@@ -40,6 +41,17 @@ The walkthrough also stores the bot's memory for the PR as a hidden state block.
 - **Triggers:** `pull_request` events `opened`, `reopened`, `ready_for_review` and `synchronize`.
 - **Skipped:** drafts (unless `auto_review.drafts` is true), PRs from forks (their workflows get no secrets, so a maintainer comments `/review`), authors in `auto_review.ignore_authors` (Dependabot and Renovate by default), titles containing `[skip review]`, and PRs paused with `/review pause`.
 - **Incremental:** the walkthrough remembers the last reviewed commit. Later runs send the model only the diff since that commit and keep only findings that touch lines added in it, so old findings are not repeated. The summary and walkthrough still cover the whole PR. After a force-push that rewrites history, the next run reviews the whole PR. `/review full` does that on demand.
+
+## No repeats, automatic resolving
+
+Each finding gets a stable id, and the walkthrough remembers it along with its review thread. On every later run:
+
+- Threads you resolved by hand close their findings.
+- The model is shown the findings that are still open, and told not to report them again. As a backstop, a new finding in the same file, within 5 lines of an open one, with a similar title, is dropped.
+- The model lists which open findings the new code fixes. The bot replies `✅ Addressed in abc1234: …` in each of those threads and resolves it.
+- The walkthrough shows `Open across all runs: N · ✅ M resolved`.
+
+In chat, if the bot re-checks the code and agrees the point is fixed or wrong, it resolves the thread itself. A developer simply disagreeing isn't enough. `/review resolve` closes every open thread the bot started.
 
 ## Chat
 

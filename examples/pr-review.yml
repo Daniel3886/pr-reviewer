@@ -7,6 +7,7 @@
 #            /review full            review the whole PR again
 #            /review pause | resume  stop / restart automatic reviews on this PR
 #            /review help            list commands
+#            /review resolve         resolve all of the bot's open threads
 #            /ask <question>         ask about the PR (or just reply in a review thread)
 name: PR review
 
@@ -80,10 +81,11 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           openrouter_api_key: ${{ secrets.OPENROUTER_API_KEY }}
 
-  # Answers /ask and replies in the bot's review threads. Read-only, no PR code runs.
+  # Answers /ask, replies in the bot's review threads, and runs /review resolve.
+  # Read-only on code, no PR code runs.
   chat:
     needs: gate
-    if: needs.gate.outputs.action == 'chat' || needs.gate.outputs.action == 'ask'
+    if: contains(fromJSON('["chat","ask","resolve"]'), needs.gate.outputs.action)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

@@ -3,9 +3,10 @@
 //   /review full                    review the whole PR again
 //   /review model=opus check auth   pick a model, add focus text
 //   /review pause | resume | help   control automatic reviews
+//   /review resolve                 resolve all of the bot's open threads
 // Returns null when the comment is not a command.
 
-const SUBCOMMANDS = new Set(['pause', 'resume', 'help']);
+const SUBCOMMANDS = new Set(['pause', 'resume', 'help', 'resolve']);
 
 export function parseCommand(body, trigger = '/review') {
   if (typeof body !== 'string') return null;

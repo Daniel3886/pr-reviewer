@@ -15,7 +15,7 @@ export function inProgressBody({ sha, model }) {
   ].join('\n');
 }
 
-export function renderWalkthrough({ review, findings, modelLabel, modelId, backend, usage, headSha, checks, guidelines, ignored, options, state, statusText, range }) {
+export function renderWalkthrough({ review, findings, modelLabel, modelId, backend, usage, headSha, checks, guidelines, ignored, options, state, statusText, range, resolvedNow = [], duplicates = 0 }) {
   const w = review.walkthrough || {};
   const o = { changed_files: true, sequence_diagram: true, effort: true, linked_issues: true, suggested_labels: true, ...options };
   const lines = [WALKTHROUGH_MARKER, '## 🤖 PR Reviewer', ''];
@@ -64,6 +64,17 @@ export function renderWalkthrough({ review, findings, modelLabel, modelId, backe
     lines[lines.length - 1] += ` · ${cats.join(', ')}`;
   }
 
+  const open = (state?.findings || []).filter((f) => f.status === 'open');
+  const closed = (state?.findings || []).filter((f) => f.status === 'resolved');
+  if (state?.findings?.length) {
+    const oc = severityCounts(open);
+    lines.push(`**Open across all runs:** ${open.length}${oc.length ? ` (${oc.map(([s, n]) => `${ICON[s]} ${n}`).join(' · ')})` : ''} · ✅ ${closed.length} resolved`);
+  }
+  const notes = [];
+  if (resolvedNow.length) notes.push(`✅ ${resolvedNow.length} earlier finding(s) fixed by this push and resolved`);
+  if (duplicates) notes.push(`${duplicates} repeat(s) of still-open findings skipped`);
+  if (notes.length) lines.push(`<sub>${notes.join(' · ')}</sub>`);
+
   lines.push(...checksSection(checks));
 
   const extras = [];
@@ -87,6 +98,7 @@ export const COMMANDS = [
   ['/review pause', 'stop automatic reviews on this PR'],
   ['/review resume', 'turn automatic reviews back on'],
   ['/review help', 'show this list'],
+  ['/review resolve', 'resolve all of the bot\'s open review threads'],
   ['/ask [model=<name>] <question>', 'ask about the PR; replying in a review thread works too'],
 ];
 
