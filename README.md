@@ -244,3 +244,9 @@ npm test
 ```
 
 No dependencies. Needs Node 20+.
+
+## Releases
+
+Every PR merged into `main` publishes a release (`.github/workflows/release.yml`). The PR title picks the version bump: `feat:` is a minor release, `feat!:` or `BREAKING CHANGE` is a major one, and anything else is a patch. The first paragraph of the PR description becomes the release notes.
+
+The major tag (`v1`) always points at the latest `v1.x.y`, so you can use `Daniel3886/pr-reviewer@v1` (and `/gate@v1`, `/checks@v1`) in your workflow instead of `@main` to get fixes without picking up a future breaking release.
