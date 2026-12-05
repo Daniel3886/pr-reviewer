@@ -1,4 +1,5 @@
 // Minimal GitHub REST + GraphQL client (no dependencies).
+import { scrubMentions } from './format.mjs';
 
 export class GitHub {
   constructor(token, apiUrl = 'https://api.github.com') {
@@ -17,7 +18,8 @@ export class GitHub {
         'User-Agent': 'pr-reviewer',
         ...(body ? { 'Content-Type': 'application/json' } : {}),
       },
-      body: body ? JSON.stringify(body) : undefined,
+      // Nothing the bot writes may @mention anyone (see noMentions).
+      body: body ? JSON.stringify(path === '/graphql' ? body : scrubMentions(body)) : undefined,
     });
     if (!res.ok) {
       const text = await res.text();

@@ -58,6 +58,10 @@ jobs:
           # Short description: the first paragraph of the PR body.
           summary=$(printf '%s\n' "$PR_BODY" | tr -d '\r' | awk 'NF { found = 1; print; next } found { exit }')
           notes=$(printf '%s\n\n%s\n\nPR #%s' "$PR_TITLE" "${summary:-No description.}" "$PR_NUMBER")
+          # A bare @word is a GitHub mention: it links a real account and lists it as a
+          # release contributor. Wrap every one in backticks so it stays plain text.
+          tick='`'
+          notes=$(printf '%s\n' "$notes" | sed -E "s/(^|[^${tick}A-Za-z0-9])@([A-Za-z0-9][A-Za-z0-9-]*)/\1${tick}@\2${tick}/g")
 
           gh release create "$next" --repo "$REPO" --target "$SHA" --title "$next" --notes "$notes"
 

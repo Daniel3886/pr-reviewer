@@ -87,7 +87,7 @@ export async function decide({ eventName, event, repo, gh, allowed, trigger = '/
 
 export async function handleControl({ action, gh, repo, number, commentId, botLogins, text, author }) {
   if (action === 'learn') {
-    const { added, issue } = await addLearning(gh, repo, botLogins, text, `#${number}${author ? `, @${author}` : ''}`);
+    const { added, issue } = await addLearning(gh, repo, botLogins, text, `#${number}${author ? `, ${author}` : ''}`);
     const where = issue?.html_url ? ` ([all learnings](${issue.html_url}))` : '';
     await gh.comment(repo, number, added ? `📝 Learned: _${text}_${where}` : `📝 Already known: _${text}_${where}`);
   } else if (action === 'help') {

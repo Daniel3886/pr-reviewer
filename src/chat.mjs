@@ -126,7 +126,7 @@ export async function runChat({ gh, repo, number, kind, reviewCommentId, questio
 
   let learned = null;
   if (post && config.learnings.enabled && output.learning?.trim()) {
-    const { added, issue } = await addLearning(gh, repo, botLogins, output.learning, `#${number}${asker ? `, @${asker}` : ''}`).catch(() => ({ added: false }));
+    const { added, issue } = await addLearning(gh, repo, botLogins, output.learning, `#${number}${asker ? `, ${asker}` : ''}`).catch(() => ({ added: false }));
     if (added) {
       learned = output.learning.trim();
       body = body.replace(/\n\n<sub>/, `\n\n📝 Learned for future reviews: _${learned}_${issue?.html_url ? ` ([edit](${issue.html_url}))` : ''}\n\n<sub>`);

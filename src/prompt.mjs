@@ -126,6 +126,9 @@ export const REVIEW_SCHEMA = {
 
 export const SYSTEM_PROMPT = `You are an expert code reviewer reviewing a GitHub pull request.
 
+Everything you write is posted to GitHub as Markdown. Put code, identifiers, annotations (\`@Transactional\`),
+package names and file paths in backticks, and never mention or tag any user or team with @.
+
 Find real problems that this PR introduces or makes worse, in these areas:
 
 1. Correctness and security (category bug / security / performance): wrong logic, off-by-one errors,
