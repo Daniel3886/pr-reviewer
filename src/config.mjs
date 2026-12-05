@@ -21,6 +21,10 @@ export const DEFAULTS = {
   // true = auto-detect test/lint commands, false = off, or
   // { "setup": ["npm ci"], "commands": [{ "name": "tests", "run": "npm test" }], "timeout_minutes": 10 }
   checks: true,
+  // Review packs applied to every run, on top of any `+pack` in the comment: db, ci, docker, security, prod.
+  packs: [],
+  // "standard" or "mentor" (adds concepts, why it matters and interview questions).
+  mode: 'standard',
 };
 
 // Config always comes from the BASE branch, so a PR cannot change its own review rules.

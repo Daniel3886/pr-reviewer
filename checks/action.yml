@@ -7,6 +7,9 @@ inputs:
   pr_number:
     description: Pull request number.
     required: true
+  packs:
+    description: Comma-separated review packs whose tools should run (e.g. hadolint for +docker).
+    default: ''
   github_token:
     description: Read-only token, used only to read the PR and the base-branch config before any PR code runs.
     default: ${{ github.token }}
@@ -27,6 +30,7 @@ runs:
       env:
         GITHUB_TOKEN: ${{ inputs.github_token }}
         PR_NUMBER: ${{ inputs.pr_number }}
+        PACKS: ${{ inputs.packs }}
         CHECKS_PLAN: ${{ runner.temp }}/pr-review-plan.json
 
     # No token or secret in this step's environment: this is where PR code runs.

@@ -6,13 +6,14 @@
 //     node src/main.mjs checks-run    run them on the PR head (no token, no secrets)
 //     node src/main.mjs review        run the model and post the review
 //   Local:
-//     node src/main.mjs local <owner/repo#N | PR URL> [--model X] [--focus "..."] [--run-checks] [--post] [--repo-dir DIR]
+//     node src/main.mjs local <owner/repo#N | PR URL> [--model X] [--packs db,ci] [--mode mentor] [--focus "..."] [--run-checks] [--post] [--repo-dir DIR]
 
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { parseCommand, resolveModel } from './command.mjs';
+import { parseCommand, resolveMode, resolveModel } from './command.mjs';
+import { resolvePacks } from './packs.mjs';
 import { DEFAULT_IGNORE, loadConfig } from './config.mjs';
 import { parseChecksFile, planChecks, runChecks, scrubEnv } from './checks.mjs';
 import { filterDiff, parseDiff } from './diff.mjs';
@@ -42,12 +43,26 @@ async function gate() {
   }
 
   const gh = new GitHub(process.env.GITHUB_TOKEN);
+  try {
+    resolvePacks(cmd.packs);
+    if (cmd.mode) resolveMode(cmd.mode);
+  } catch (e) {
+    await gh.react(repo, event.comment.id, 'confused');
+    await gh.comment(repo, event.issue.number, `## 🤖 PR Reviewer\n\n${e.message}`).catch(() => {});
+    return setOutput('run', 'false');
+  }
   await gh.react(repo, event.comment.id, 'eyes');
   setOutput('run', 'true');
   setOutput('pr_number', String(event.issue.number));
   setOutput('comment_id', String(event.comment.id));
   setOutput('model', cmd.model || '');
   setOutput('focus', cmd.focus || '');
+  setOutput('mode', cmd.mode || '');
+  setOutput('packs', cmd.packs.join(','));
+}
+
+function splitList(s) {
+  return (s || '').split(',').map((x) => x.trim()).filter(Boolean);
 }
 
 function setOutput(key, value) {
@@ -64,7 +79,11 @@ async function checksPlan() {
   const gh = new GitHub(env.GITHUB_TOKEN);
   const pr = await gh.getPull(env.GITHUB_REPOSITORY, Number(env.PR_NUMBER));
   const config = await loadConfig(gh, env.GITHUB_REPOSITORY, pr.base.sha);
-  const plan = planChecks(env.GITHUB_WORKSPACE, config.checks);
+  // Unknown pack names were rejected by the gate; ignore anything else rather than fail the job.
+  const packs = splitList(env.PACKS).concat(config.packs || []).filter((n, i, a) => a.indexOf(n) === i);
+  let resolved = [];
+  try { resolved = resolvePacks(packs); } catch (e) { console.log(e.message); }
+  const plan = planChecks(env.GITHUB_WORKSPACE, config.checks, resolved);
   writeJson(env.CHECKS_PLAN, plan);
   console.log(`Checks (${plan.source}): setup=${JSON.stringify(plan.setup)} commands=${JSON.stringify(plan.commands)}`);
 }
@@ -84,7 +103,7 @@ function writeJson(path, data) {
 
 // ---------- shared review flow ----------
 
-async function runReview({ gh, repo, number, modelName, focus, repoDir, post, env, checks, onStatus = () => {} }) {
+async function runReview({ gh, repo, number, modelName, focus, packs: requestedPacks = [], mode: requestedMode = null, repoDir, post, env, checks, onStatus = () => {} }) {
   const prData = await gh.getPull(repo, number);
   const pr = {
     number,
@@ -98,7 +117,9 @@ async function runReview({ gh, repo, number, modelName, focus, repoDir, post, en
 
   const config = await loadConfig(gh, repo, prData.base.sha);
   const resolved = resolveModel(modelName || config.default_model, config.models || {});
-  onStatus(`Reviewing ${repo}#${number} with ${resolved.model} (${resolved.backend})`);
+  const packs = resolvePacks(requestedPacks, config.packs);
+  const mode = resolveMode(requestedMode || config.mode);
+  onStatus(`Reviewing ${repo}#${number} with ${resolved.model} (${resolved.backend})${packs.length ? ` packs=${packs.join(',')}` : ''}${mode !== 'standard' ? ` mode=${mode}` : ''}`);
 
   const allFiles = parseDiff(await gh.getPullDiff(repo, number));
   const { kept, ignored, text } = filterDiff(allFiles, [...DEFAULT_IGNORE, ...(config.ignore || [])]);
@@ -117,7 +138,7 @@ async function runReview({ gh, repo, number, modelName, focus, repoDir, post, en
 
   const truncated = text.length > config.max_diff_chars;
   const diffText = truncated ? text.slice(0, config.max_diff_chars) : text;
-  const common = { pr, focus, instructions: config.instructions, ignored, truncated, guidelines, checks };
+  const common = { pr, focus, instructions: config.instructions, ignored, truncated, guidelines, checks, packs, mode };
 
   let result;
   if (resolved.backend === 'claude') {
@@ -144,6 +165,8 @@ async function runReview({ gh, repo, number, modelName, focus, repoDir, post, en
     ignored,
     checks,
     guidelines,
+    packs,
+    mode,
   });
 
   // Defence in depth: never post a secret even if a prompt-injected model echoes one.
@@ -210,6 +233,8 @@ async function actionReview() {
       gh, repo, number,
       modelName: env.MODEL || null,
       focus: env.FOCUS || null,
+      packs: splitList(env.PACKS),
+      mode: env.MODE || null,
       repoDir: env.GITHUB_WORKSPACE,
       post: true,
       env: modelEnv,
@@ -234,7 +259,7 @@ async function local(argv) {
   const opt = (name) => { const i = argv.indexOf(`--${name}`); return i > -1 ? argv[i + 1] : null; };
   const m = target?.match(/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/) || target?.match(/^([^/\s]+\/[^#\s]+)#(\d+)$/);
   if (!m) {
-    console.error('Usage: node src/main.mjs local <owner/repo#N | PR URL> [--model X] [--focus "..."] [--run-checks] [--post] [--repo-dir DIR]');
+    console.error('Usage: node src/main.mjs local <owner/repo#N | PR URL> [--model X] [--packs db,ci] [--mode mentor] [--focus "..."] [--run-checks] [--post] [--repo-dir DIR]');
     process.exit(2);
   }
   const [, repo, num] = m;
@@ -251,11 +276,12 @@ async function local(argv) {
   }
 
   // Running checks executes the PR's code on this machine: opt-in only.
+  const packs = splitList(opt('packs')).map((p) => p.replace(/^\+/, ''));
   let checks = null;
   if (argv.includes('--run-checks')) {
     const prData = await gh.getPull(repo, Number(num));
     const config = await loadConfig(gh, repo, prData.base.sha);
-    const plan = planChecks(repoDir, config.checks);
+    const plan = planChecks(repoDir, config.checks, resolvePacks(packs, config.packs));
     console.error(`Running checks (${plan.source}): ${[...plan.setup, ...plan.commands.map((c) => c.run)].join(' ; ') || 'none'}`);
     checks = await runChecks(plan, repoDir, { env: scrubEnv(process.env), log: (s) => console.error(`  ${s}`) });
   }
@@ -263,7 +289,7 @@ async function local(argv) {
   const env = { ...process.env };
   delete env.GITHUB_TOKEN;
   const post = argv.includes('--post');
-  const r = await runReview({ gh, repo, number: Number(num), modelName: opt('model'), focus: opt('focus'), repoDir, post, env, checks, onStatus: (s) => console.error(s) });
+  const r = await runReview({ gh, repo, number: Number(num), modelName: opt('model'), focus: opt('focus'), packs, mode: opt('mode'), repoDir, post, env, checks, onStatus: (s) => console.error(s) });
   if (r.skipped) return console.log(r.body);
   console.log(r.request.body);
   for (const c of r.request.comments) console.log(`\n--- ${c.path}:${c.start_line ? `${c.start_line}-` : ''}${c.line}\n${c.body}`);

@@ -6,6 +6,7 @@ const MARKER = '<!-- pr-reviewer -->';
 const CATEGORY_LABEL = {
   bug: 'Bug', security: 'Security', performance: 'Performance', tests: 'Tests', lint: 'Lint',
   guidelines: 'Guidelines', docs: 'Docs', maintainability: 'Maintainability',
+  database: 'Database', ci: 'CI', docker: 'Docker', production: 'Production',
 };
 
 export function normalizeFindings(findings) {
@@ -27,12 +28,38 @@ function commentBody(f) {
   if (f.suggestion != null && f.suggestion !== '') {
     s += `\n\n\`\`\`suggestion\n${f.suggestion.replace(/\n$/, '')}\n\`\`\``;
   }
+  s += mentorBlock(f);
   return s;
+}
+
+function mentorBlock(f) {
+  const parts = [];
+  if (f.concept?.trim() || f.why_it_matters?.trim()) {
+    parts.push(`> 🎓 ${f.concept?.trim() ? `**${f.concept.trim()}**${f.why_it_matters?.trim() ? ': ' : ''}` : ''}${(f.why_it_matters || '').trim().replace(/\n/g, '\n> ')}`);
+  }
+  if (f.interview_question?.trim()) {
+    parts.push(`<details><summary>Interview question</summary>\n\n${f.interview_question.trim()}\n\n</details>`);
+  }
+  return parts.length ? `\n\n${parts.join('\n\n')}` : '';
+}
+
+// Questions with the model answer folded away, so the author can try first.
+export function studySection(notes) {
+  const list = (notes || []).filter((n) => n?.question?.trim());
+  if (!list.length) return [];
+  const out = ['', '<details open><summary>🎓 Interview prep: questions about this PR</summary>', ''];
+  list.forEach((n, i) => {
+    const where = n.path ? ` · \`${n.path}${Number.isFinite(Number(n.line)) && n.line ? `:${n.line}` : ''}\`` : '';
+    out.push(`${i + 1}. **${(n.topic || 'Design').trim()}**${where}: ${n.question.trim()}`);
+    out.push(`   <details><summary>Model answer</summary>`, '', `   ${String(n.answer || '').trim().replace(/\n/g, '\n   ')}`, '', '   </details>', '');
+  });
+  out.push('</details>');
+  return out;
 }
 
 // Splits findings into inline review comments and ones that must go in the
 // summary body because their line is not part of the diff.
-export function buildReview({ review, files, modelLabel, modelId, backend, usage, headSha, ignored, checks, guidelines }) {
+export function buildReview({ review, files, modelLabel, modelId, backend, usage, headSha, ignored, checks, guidelines, packs = [], mode = 'standard' }) {
   const findings = normalizeFindings(review.findings);
   const inline = [];
   const outside = [];
@@ -50,7 +77,8 @@ export function buildReview({ review, files, modelLabel, modelId, backend, usage
   }
 
   const counts = SEVERITIES.map((s) => [s, findings.filter((f) => f.severity === s).length]).filter(([, n]) => n);
-  const lines = [MARKER, `## 🤖 PR Reviewer · \`${modelLabel}\``, '', review.summary.trim(), ''];
+  const tags = [`\`${modelLabel}\``, ...packs.map((p) => `\`+${p}\``), ...(mode !== 'standard' ? [`\`mode=${mode}\``] : [])];
+  const lines = [MARKER, `## 🤖 PR Reviewer · ${tags.join(' ')}`, '', review.summary.trim(), ''];
   lines.push(
     counts.length
       ? `**Findings:** ${counts.map(([s, n]) => `${ICON[s]} ${n} ${s}`).join(' · ')}`
@@ -65,10 +93,11 @@ export function buildReview({ review, files, modelLabel, modelId, backend, usage
     lines.push('', '<details open><summary>Findings outside the changed lines</summary>', '');
     for (const f of outside) {
       lines.push(`- ${ICON[f.severity]} **${CATEGORY_LABEL[f.category]}: ${f.title}** — \`${f.path}${Number.isFinite(f.line) ? `:${f.line}` : ''}\``);
-      lines.push(`  ${f.body.replace(/\n/g, '\n  ')}`);
+      lines.push(`  ${(f.body + mentorBlock(f)).replace(/\n/g, '\n  ')}`);
     }
     lines.push('', '</details>');
   }
+  if (mode === 'mentor') lines.push(...studySection(review.study_notes));
   if (ignored?.length) {
     lines.push('', `<sub>Skipped ${ignored.length} ignored file(s): ${ignored.map((f) => `\`${f.path}\``).join(', ')}</sub>`);
   }
@@ -76,7 +105,7 @@ export function buildReview({ review, files, modelLabel, modelId, backend, usage
   if (usage?.turns) meta.push(`${usage.turns} turns`);
   if (usage?.costUsd != null) meta.push(`~$${Number(usage.costUsd).toFixed(3)}${backend === 'claude' ? ' API-equivalent' : ''}`);
   meta.push(`commit ${headSha.slice(0, 7)}`);
-  lines.push('', `<sub>${meta.join(' · ')} · run again with \`/review model=<name> [focus]\`</sub>`);
+  lines.push('', `<sub>${meta.join(' · ')} · run again with \`/review model=<name> [+db +ci +docker +security +prod] [mode=mentor] [focus]\`</sub>`);
 
   return {
     request: { commit_id: headSha, event: 'COMMENT', body: lines.join('\n'), comments: inline },
@@ -93,9 +122,21 @@ export function checksSection(checks) {
     const icon = r.skipped ? '⏭️' : r.timedOut ? '⏱️' : r.exitCode === 0 ? '✅' : '❌';
     const status = r.skipped ? 'skipped' : r.timedOut ? 'timed out' : r.exitCode === 0 ? 'passed' : `exit ${r.exitCode}`;
     const secs = r.durationMs ? `${Math.round(r.durationMs / 1000)}s` : '';
-    return `| ${icon} | ${r.phase === 'setup' ? 'setup' : r.name} | \`${r.run.replace(/\|/g, '\\|')}\` | ${status} | ${secs} |`;
+    const t = r.tests;
+    const tests = t ? ` · ${t.tests} tests${t.failures + t.errors ? `, ${t.failures + t.errors} failed` : ''}${t.skipped ? `, ${t.skipped} skipped` : ''}` : '';
+    const name = `${r.phase === 'setup' ? 'setup' : r.name}${r.pack ? ` <sub>+${r.pack}</sub>` : ''}`;
+    return `| ${icon} | ${name} | \`${shortCmd(r.run).replace(/\|/g, '\\|')}\` | ${status}${tests} | ${secs} |`;
   });
-  return ['', '<details><summary>Checks</summary>', '', '| | Check | Command | Result | Time |', '|---|---|---|---|---|', ...rows, '', '</details>'];
+  const failed = checks.results.flatMap((r) => r.tests?.failed || []);
+  const failedList = failed.length ? ['', '**Failed tests:**', ...failed.map((f) => `- \`${f.test}\`: ${f.message.replace(/\n/g, ' ').slice(0, 200)}`)] : [];
+  const anyBad = checks.results.some((r) => !r.skipped && r.exitCode !== 0);
+  return ['', `<details${anyBad ? ' open' : ''}><summary>Checks</summary>`, '', '| | Check | Command | Result | Time |', '|---|---|---|---|---|', ...rows, ...failedList, '', '</details>'];
+}
+
+// Hides the JDK-selection prefix and long docker invocations in the table.
+function shortCmd(run) {
+  const s = run.replace(/^if \[ -n "\$\{JAVA_HOME_\d+_X64:-\}" \]; then .*?; fi; /, '');
+  return s.length > 90 ? s.slice(0, 87) + '…' : s;
 }
 
 export function redactSecrets(request, secrets) {

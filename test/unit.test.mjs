@@ -35,10 +35,15 @@ deleted file mode 100644
 `;
 
 test('parseCommand', () => {
-  assert.deepEqual(parseCommand('/review'), { model: null, focus: null });
-  assert.deepEqual(parseCommand('/review model=opus'), { model: 'opus', focus: null });
-  assert.deepEqual(parseCommand('/review model=openai/gpt-5 check auth\nthanks'), { model: 'openai/gpt-5', focus: 'check auth' });
-  assert.deepEqual(parseCommand('/review look at perf'), { model: null, focus: 'look at perf' });
+  const none = { model: null, mode: null, packs: [] };
+  assert.deepEqual(parseCommand('/review'), { ...none, focus: null });
+  assert.deepEqual(parseCommand('/review model=opus'), { ...none, model: 'opus', focus: null });
+  assert.deepEqual(parseCommand('/review model=openai/gpt-5 check auth\nthanks'), { ...none, model: 'openai/gpt-5', focus: 'check auth' });
+  assert.deepEqual(parseCommand('/review look at perf'), { ...none, focus: 'look at perf' });
+  assert.deepEqual(
+    parseCommand('/review +DB model=opus +ci mode=Mentor +db watch the +docker bit'),
+    { model: 'opus', mode: 'mentor', packs: ['db', 'ci'], focus: 'watch the +docker bit' },
+  );
   assert.equal(parseCommand('please /review'), null);
   assert.equal(parseCommand('/reviewer'), null);
 });

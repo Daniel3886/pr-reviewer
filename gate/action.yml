@@ -18,6 +18,8 @@ outputs:
   comment_id: { description: Triggering comment,  value: "${{ steps.gate.outputs.comment_id }}" }
   model:      { description: Requested model,     value: "${{ steps.gate.outputs.model }}" }
   focus:      { description: Extra instructions,  value: "${{ steps.gate.outputs.focus }}" }
+  mode:       { description: Review mode,         value: "${{ steps.gate.outputs.mode }}" }
+  packs:      { description: Comma-separated packs, value: "${{ steps.gate.outputs.packs }}" }
 
 runs:
   using: composite
