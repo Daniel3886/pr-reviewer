@@ -3,7 +3,7 @@
 // resume, help) are handled here directly; they need no model.
 
 import { isBotThreadRoot } from './chat.mjs';
-import { parseAsk, parseCommand, parseLearn } from './command.mjs';
+import { parseAsk, parseCommand, parseFix, parseLearn } from './command.mjs';
 import { addLearning } from './learnings.mjs';
 import { loadConfig } from './config.mjs';
 import { globToRegExp } from './diff.mjs';
@@ -19,10 +19,14 @@ export async function decide({ eventName, event, repo, gh, allowed, trigger = '/
     if (event.comment.user?.type === 'Bot') return none('comment by a bot');
     const ask = parseAsk(event.comment.body);
     const learn = ask ? null : parseLearn(event.comment.body);
-    const cmd = ask || learn ? null : parseCommand(event.comment.body, trigger);
-    if (!ask && !learn && !cmd) return none('no command in the comment');
+    const fix = ask || learn ? null : parseFix(event.comment.body);
+    const cmd = ask || learn || fix ? null : parseCommand(event.comment.body, trigger);
+    if (!ask && !learn && !fix && !cmd) return none('no command in the comment');
     if (!allowed.includes(event.comment.author_association)) {
       return none(`@${event.comment.user?.login} is ${event.comment.author_association}; only ${allowed.join(', ')} may run commands`);
+    }
+    if (fix) {
+      return { action: 'fix', pr: event.issue.number, commentId: event.comment.id, model: fix.model, focus: fix.ids.join(' '), full: false };
     }
     if (learn) {
       if (!learn.rule) return none('/learn without a rule');
@@ -68,6 +72,12 @@ export async function decide({ eventName, event, repo, gh, allowed, trigger = '/
     const ask = parseAsk(c.body);
     // GitHub sets in_reply_to_id to the thread's first comment.
     const root = c.in_reply_to_id ? await gh.getReviewComment(repo, c.in_reply_to_id).catch(() => null) : null;
+    const fix = parseFix(c.body);
+    if (fix && isBotThreadRoot(root, botLogins)) {
+      // /fix inside a finding's thread fixes just that finding.
+      const id = root.body.match(/<!-- prr:(f[0-9a-f]{8}) -->/)?.[1];
+      return { action: 'fix', pr: event.pull_request.number, reviewCommentId: c.id, model: fix.model, focus: id || '' };
+    }
     if (!ask && !isBotThreadRoot(root, botLogins)) return none('not a reply in a PR Reviewer thread, and no /ask');
     return { action: 'chat', pr: event.pull_request.number, reviewCommentId: c.id, model: ask?.model || null };
   }

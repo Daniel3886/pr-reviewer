@@ -9,6 +9,8 @@
 #            /review help            list commands
 #            /review resolve         resolve all of the bot's open threads
 #            /ask <question>         ask about the PR (or just reply in a review thread)
+#            /learn <rule>           teach a convention
+#            /fix                    commit fixes for open findings (/fix in a thread: just that one)
 name: PR review
 
 on:
@@ -104,3 +106,27 @@ jobs:
           focus: ${{ needs.gate.outputs.focus }}
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           openrouter_api_key: ${{ secrets.OPENROUTER_API_KEY }}
+
+  # /fix: Claude edits the PR branch (Edit/Write only, no shell) and the bot pushes a commit.
+  # The only job with contents: write. Same-repo PRs only.
+  fix:
+    needs: gate
+    if: needs.gate.outputs.action == 'fix'
+    concurrency:
+      group: pr-review-${{ needs.gate.outputs.pr_number }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: __ACTION_REPO__@main
+        with:
+          action: fix
+          pr_number: ${{ needs.gate.outputs.pr_number }}
+          comment_id: ${{ needs.gate.outputs.comment_id }}
+          model: ${{ needs.gate.outputs.model }}
+          focus: ${{ needs.gate.outputs.focus }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

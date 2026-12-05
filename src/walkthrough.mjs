@@ -105,6 +105,7 @@ export const COMMANDS = [
   ['/review resolve', 'resolve all of the bot\'s open review threads'],
   ['/ask [model=<name>] <question>', 'ask about the PR; replying in a review thread works too'],
   ['/learn <rule>', 'teach a convention that every later review follows'],
+  ['/fix [model=<name>] [ids…]', 'commit fixes for open findings (in a thread: just that one)'],
 ];
 
 export function commandsHelp() {

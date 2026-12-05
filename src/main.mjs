@@ -18,6 +18,7 @@ import { decide, handleControl } from './gate.mjs';
 import { GitHub } from './github.mjs';
 import { runChat } from './chat.mjs';
 import { resolveAllThreads } from './findings.mjs';
+import { parseFixIds, runFix } from './fix.mjs';
 import { embedState, findWalkthrough } from './state.mjs';
 import { runReview } from './review.mjs';
 
@@ -150,7 +151,27 @@ async function actionResolve() {
   if (env.COMMENT_ID) await gh.react(repo, env.COMMENT_ID, '+1');
 }
 
+async function actionFix() {
+  const env = process.env;
+  const repo = env.GITHUB_REPOSITORY;
+  const number = Number(env.PR_NUMBER);
+  const gh = new GitHub(env.GITHUB_TOKEN);
+  try {
+    const r = await runFix({
+      gh, repo, number, ids: parseFixIds(env.FOCUS), modelName: env.MODEL || null, repoDir: env.GITHUB_WORKSPACE,
+      env: modelEnv(env), botLogins: [ACTIONS_BOT], post: true, pushToken: env.GITHUB_TOKEN, onStatus: console.log,
+    });
+    if (r.sha) console.log(`Pushed ${r.sha}: ${r.fixed.length} fixed, ${r.skipped.length} skipped`);
+    if (env.COMMENT_ID) await gh.react(repo, env.COMMENT_ID, r.sha ? 'rocket' : 'confused');
+  } catch (e) {
+    console.error(e);
+    await gh.comment(repo, number, `🔧 /fix failed: ${e.message.split('\n')[0].slice(0, 400)}`).catch(() => {});
+    process.exitCode = 1;
+  }
+}
+
 async function actionReview() {
+  if (process.env.ACTION === 'fix') return actionFix();
   if (process.env.ACTION === 'chat' || process.env.ACTION === 'ask') return actionChat();
   if (process.env.ACTION === 'resolve') return actionResolve();
   const env = process.env;

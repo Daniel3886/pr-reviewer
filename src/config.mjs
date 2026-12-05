@@ -45,6 +45,8 @@ export const DEFAULTS = {
   },
   // Linters and scanners run in the checks job on the PR's changed files (Docker images on the runner).
   tools: { hadolint: true, actionlint: true, shellcheck: true, gitleaks: true, semgrep: true },
+  // /fix: let the bot commit fixes for its findings to same-repo PR branches.
+  fix: { enabled: true },
   // Sections of the sticky walkthrough comment.
   walkthrough: {
     changed_files: true,
