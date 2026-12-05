@@ -4,7 +4,7 @@ import { CATEGORIES, SEVERITIES } from './prompt.mjs';
 export const ICON = { critical: '🔴', major: '🟠', minor: '🟡', nit: '⚪' };
 export const REVIEW_MARKER = '<!-- pr-reviewer:review -->';
 export const CATEGORY_LABEL = {
-  bug: 'Bug', security: 'Security', performance: 'Performance', tests: 'Tests', lint: 'Lint',
+  bug: 'Bug', security: 'Security', concurrency: 'Concurrency', data: 'Data integrity', performance: 'Performance', tests: 'Tests', lint: 'Lint',
   guidelines: 'Guidelines', docs: 'Docs', maintainability: 'Maintainability',
 };
 

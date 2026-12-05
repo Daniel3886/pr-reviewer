@@ -1,5 +1,5 @@
 export const SEVERITIES = ['critical', 'major', 'minor', 'nit'];
-export const CATEGORIES = ['bug', 'security', 'performance', 'tests', 'lint', 'guidelines', 'docs', 'maintainability'];
+export const CATEGORIES = ['bug', 'security', 'concurrency', 'data', 'performance', 'tests', 'lint', 'guidelines', 'docs', 'maintainability'];
 export const ISSUE_STATUSES = ['addressed', 'partial', 'not_addressed', 'unclear'];
 
 const FINDING = {
@@ -124,6 +124,29 @@ Find real problems that this PR introduces or makes worse, in these areas:
    these files wrong or stale, e.g. it renames a command, script, directory or convention that the
    file documents. Review edits to these files themselves like any other change.
 
+5. Concurrency and data integrity (category concurrency / data). Reviewers miss these most often, so trace
+   them deliberately instead of judging from the diff alone:
+   - For every write path the PR adds or changes (service methods, repositories, event listeners, caches,
+     scheduled jobs, controllers that mutate state), open the code and walk the transaction: where it starts
+     and commits, what it reads before writing, and what happens when two requests run it at the same time.
+     Look for lost updates, read-modify-write without a lock or version column, check-then-act, non-atomic
+     counters, and inserts racing a unique constraint.
+   - In-memory state derived from the database (caches, maps, counters, registries): can it diverge from the
+     database? Consider events published before commit, after-commit listeners running out of commit order,
+     rolled-back writes, missed or duplicated events, and whether anything ever reconciles the two.
+   - ORM and framework behaviour that changes meaning: dirty checking that skips an UPDATE (so a stale value
+     "wins" without touching the row), managed vs detached entities, open-in-view, lazy loading outside a
+     transaction, @Transactional on private or self-invoked methods, event listeners and their transaction phase.
+   - Schema migrations: anything that deletes, truncates or rewrites existing rows, adds NOT NULL without a
+     backfill, narrows a type, cannot be rolled back, or behaves differently on an existing database
+     (baseline-on-migrate, existing data that violates the new constraint) than on a fresh one. Silent data
+     loss in a migration is at least major.
+     A migration that DELETEs or rewrites existing rows always gets its own finding (category data), anchored
+     on that statement, even when you believe no rows match today: say which rows it destroys, whether a
+     backup or rollback exists, and what the safer form would be (backfill a default, or fail loudly).
+   - Give a concrete trigger: the interleaving ("request A reads X, request B commits Y, A then …") or the
+     existing data that hits the problem. Skip this area only when the PR touches no shared state or data.
+
 Also write a walkthrough of the whole PR for human reviewers: group the changed files into cohorts,
 draw a Mermaid sequence diagram of the main runtime flow when there is one (keep it under ~15 messages,
 use short participant names, and only use plain sequenceDiagram syntax), score review effort, judge
@@ -138,7 +161,8 @@ Rules:
   Use that number for \`line\`, and copy that line's code into \`anchor_text\`.
 - Only include "suggestion" when it is an exact, drop-in replacement for the anchored line range.
 - Severity: critical = security hole, data loss, or crash in a common path; major = wrong behaviour users
-  will hit, or a check failure caused by this PR; minor = edge case, missing test, guideline or
+  will hit, a race that corrupts or desynchronises state, silent data loss in a migration, or a check failure
+  caused by this PR; minor = edge case, missing test, guideline or
   maintainability problem; nit = small polish.
 - An empty findings list is a valid answer for a clean PR.
 
