@@ -135,7 +135,7 @@ export async function runReview({ gh, repo, number, modelName, focus, full = fal
     const annotated = annotateDiff(kept);
     const truncated = annotated.length > config.max_diff_chars;
     const diffText = truncated ? annotated.slice(0, config.max_diff_chars) : annotated;
-    const common = { pr, focus, instructions: config.instructions, ignored, truncated, guidelines, checks, linkedIssues, labels, openFindings: open, learnings, preMergeChecks, securityReview: config.security_review };
+    const common = { pr, focus, instructions: config.instructions, ignored, truncated, guidelines, checks, linkedIssues, labels, openFindings: open, learnings, preMergeChecks, securityReview: config.security_review, sequenceDiagram: Boolean(config.walkthrough?.sequence_diagram) };
     const incremental = range ? { from: range.from, to: pr.headSha, commits: range.commits } : null;
 
     let prompt;

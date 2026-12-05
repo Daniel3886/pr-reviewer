@@ -53,7 +53,8 @@ export const DEFAULTS = {
   // Sections of the sticky walkthrough comment.
   walkthrough: {
     changed_files: true,
-    sequence_diagram: true,
+    // Mermaid diagram of the main runtime flow. Off by default: opt in with true.
+    sequence_diagram: false,
     effort: true,
     linked_issues: true,
     suggested_labels: true,

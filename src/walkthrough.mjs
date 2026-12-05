@@ -18,7 +18,7 @@ export function inProgressBody({ sha, model }) {
 
 export function renderWalkthrough({ review, findings, modelLabel, modelId, backend, usage, headSha, checks, guidelines, ignored, options, state, statusText, range, resolvedNow = [], duplicates = 0, learnings = [], premerge = null, securityMode = 'auto' }) {
   const w = review.walkthrough || {};
-  const o = { changed_files: true, sequence_diagram: true, effort: true, linked_issues: true, suggested_labels: true, ...options };
+  const o = { changed_files: true, sequence_diagram: false, effort: true, linked_issues: true, suggested_labels: true, ...options };
   const lines = [WALKTHROUGH_MARKER, '## 🤖 PR Reviewer', ''];
   const reviewed = range
     ? `\`${range.from.slice(0, 7)}..${headSha.slice(0, 7)}\` (${range.commits} new commit${range.commits === 1 ? '' : 's'})`
