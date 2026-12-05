@@ -32,7 +32,7 @@ test('renderWalkthrough has all sections and embeds state', () => {
     review: REVIEW,
     findings: [{ severity: 'major', category: 'bug' }],
     modelLabel: 'opus', modelId: 'claude-opus-5-5', backend: 'claude', usage: { turns: 4, costUsd: 0.2 },
-    headSha: 'abcdef123', checks: null, guidelines: [{ path: 'AGENTS.md' }], ignored: [], options: {},
+    headSha: 'abcdef123', checks: null, guidelines: [{ path: 'AGENTS.md' }], ignored: [], options: { sequence_diagram: true },
     state: { ...emptyState(), reviewedSha: 'abcdef123' },
   });
   assert.ok(body.startsWith(WALKTHROUGH_MARKER));
@@ -84,4 +84,12 @@ test('findWalkthrough trusts only bot-authored comments', async () => {
 test('linkedIssueNumbers', () => {
   assert.deepEqual(linkedIssueNumbers('Fixes #12, see #7 and https://github.com/o/r/issues/30. Not a#5 or &#39;', 'o/r', 7), [12, 30]);
   assert.deepEqual(linkedIssueNumbers('', 'o/r', 1), []);
+});
+
+test('renderWalkthrough leaves out the sequence diagram by default', () => {
+  const body = renderWalkthrough({
+    review: REVIEW, findings: [], modelLabel: 'sonnet', modelId: 'claude-sonnet-5-5', backend: 'claude',
+    headSha: 'abcdef123', checks: null, guidelines: [], ignored: [], options: {}, state: emptyState(),
+  });
+  assert.doesNotMatch(body, /Sequence diagram|mermaid/);
 });

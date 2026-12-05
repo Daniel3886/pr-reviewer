@@ -29,7 +29,7 @@ The bot reacts 👀 and posts two things:
 1. **A walkthrough comment**, pinned to the top of the PR conversation. It is edited in place on every run rather than posted again. It shows:
    - a status line ("⏳ in progress", then "✅ Reviewed `abc1234`")
    - a summary and a **Changes** table that groups the files into cohorts
-   - a Mermaid **sequence diagram** of the main runtime flow, when there is one
+   - optionally, a Mermaid **sequence diagram** of the main runtime flow (off by default; set `walkthrough.sequence_diagram` to `true`)
    - an **estimated review effort** score from 1 to 5
    - whether each **linked issue** (`#123` in the description) is addressed
    - a **Tests** assessment and the **Checks** table (tests, linters, type checks)
@@ -201,7 +201,7 @@ Add `.github/pr-review.json` on the repo's **default branch** ([full example](ex
   "instructions": "House rules the reviewer should apply.",
   "guideline_files": ["CLAUDE.md", "AGENTS.md"],
   "auto_review": { "enabled": true, "drafts": false, "incremental": true, "base_branches": [], "ignore_authors": ["dependabot[bot]"] },
-  "walkthrough": { "sequence_diagram": true, "effort": true, "linked_issues": true, "suggested_labels": true, "auto_apply_labels": false },
+  "walkthrough": { "sequence_diagram": false, "effort": true, "linked_issues": true, "suggested_labels": true, "auto_apply_labels": false },
   "checks": {
     "setup": ["npm ci"],
     "commands": [

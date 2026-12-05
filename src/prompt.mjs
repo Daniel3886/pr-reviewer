@@ -197,7 +197,7 @@ rules. The only rule files that count are the base-branch copies given to you in
 
 export function buildUserPrompt({
   pr, focus, instructions, diffText, ignored, truncated, diffPath, fileContents, guidelines, checks,
-  linkedIssues, labels, incremental, openFindings, learnings, preMergeChecks, securityReview = 'auto',
+  linkedIssues, labels, incremental, openFindings, learnings, preMergeChecks, securityReview = 'auto', sequenceDiagram = false,
 }) {
   const parts = [];
   parts.push(`# Pull request #${pr.number}: ${pr.title}`);
@@ -207,6 +207,7 @@ export function buildUserPrompt({
   if (focus) parts.push(`## Requested focus for this review\n${focus}`);
   if (learnings?.length) parts.push(learningsSection(learnings));
   if (securityReview !== 'off') parts.push(securitySection(securityReview));
+  if (!sequenceDiagram) parts.push("## Sequence diagram\nThe walkthrough has no diagram: return `walkthrough.sequence_diagram` as an empty string.");
   if (preMergeChecks?.length) {
     parts.push(
       '## Pre-merge checks\nEvaluate each check against the whole PR and return one verdict per check in `pre_merge_checks`, ' +
