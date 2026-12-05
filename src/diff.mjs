@@ -124,3 +124,62 @@ export function canComment(files, path, line, startLine) {
   for (let n = startLine; n <= line; n++) if (!f.lines.has(n)) return false;
   return true;
 }
+
+// The diff as the model sees it: per-file headers, and every hunk line prefixed
+// with its line number in the NEW file (blank for removed lines), so the model
+// cites real file line numbers instead of positions inside the diff text.
+export function annotateDiff(files) {
+  const out = [];
+  for (const f of files) {
+    const head = f.deleted ? `## File: ${f.oldPath} (deleted)` : f.oldPath && f.oldPath !== f.path ? `## File: ${f.path} (renamed from ${f.oldPath})` : `## File: ${f.path}`;
+    out.push(head);
+    let n = 0;
+    let inHunk = false;
+    for (const raw of f.chunks) {
+      if (raw.startsWith('@@')) {
+        const m = raw.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+        n = m ? Number(m[1]) : 0;
+        inHunk = true;
+        out.push(raw);
+        continue;
+      }
+      if (!inHunk) continue;
+      if (raw.startsWith('+') || raw.startsWith(' ')) {
+        out.push(`${String(n).padStart(5)} ${raw}`);
+        n++;
+      } else if (raw.startsWith('-')) {
+        out.push(`${' '.repeat(5)} ${raw}`);
+      } else if (raw.startsWith('\\')) {
+        out.push(`${' '.repeat(5)} ${raw}`);
+      } else if (raw === '') {
+        // split artefact
+      } else {
+        inHunk = false;
+      }
+    }
+    out.push('');
+  }
+  return out.join('\n');
+}
+
+const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
+
+// Moves a finding onto the line whose text the model quoted in anchor_text,
+// when its line number is wrong (outside the diff, or a different line).
+export function relocate(files, f) {
+  const file = files.find((x) => x.path === f.path && !x.deleted);
+  const target = norm(f.anchor_text);
+  if (!file || target.length < 3) return f;
+  const atLine = file.content.get(f.line);
+  if (atLine != null && norm(atLine) === target) return f;
+  let hits = [...file.content.entries()].filter(([, t]) => norm(t) === target).map(([n]) => n);
+  if (!hits.length && target.length >= 8) hits = [...file.content.entries()].filter(([, t]) => norm(t).includes(target)).map(([n]) => n);
+  if (!hits.length) return f;
+  const line = hits.reduce((best, n) => (Math.abs(n - f.line) < Math.abs(best - f.line) ? n : best), hits[0]);
+  const moved = { ...f, line, relocatedFrom: f.line };
+  if (Number.isInteger(f.start_line)) {
+    const start = f.start_line + (line - f.line);
+    moved.start_line = start < line && canComment(files, f.path, line, start) ? start : undefined;
+  }
+  return moved;
+}

@@ -8,7 +8,11 @@ const FINDING = {
   required: ['path', 'line', 'severity', 'category', 'title', 'body'],
   properties: {
     path: { type: 'string', description: 'File path relative to the repo root, as shown in the diff.' },
-    line: { type: 'integer', description: 'Line number in the NEW version of the file.' },
+    line: {
+      type: 'integer',
+      description: 'Line number in the NEW version of the file: the number printed at the start of that line in the annotated diff. Never a position inside the diff text.',
+    },
+    anchor_text: { type: 'string', description: 'The exact text of the line at `line` (without the number and the +/space marker), used to verify the anchor.' },
     start_line: { type: 'integer', description: 'Optional first line of a multi-line range ending at `line`.' },
     severity: { type: 'string', enum: SEVERITIES },
     category: { type: 'string', enum: CATEGORIES },
@@ -130,6 +134,8 @@ Rules:
 - Do not invent problems. If you cannot point at concrete code, leave it out.
 - Prefer a few high-signal findings over many weak ones.
 - Anchor each finding to a line on the NEW side of the diff (an added "+" line or an unchanged context line in a hunk).
+  The diff is annotated: every hunk line starts with its line number in the new file (blank for removed lines).
+  Use that number for \`line\`, and copy that line's code into \`anchor_text\`.
 - Only include "suggestion" when it is an exact, drop-in replacement for the anchored line range.
 - Severity: critical = security hole, data loss, or crash in a common path; major = wrong behaviour users
   will hit, or a check failure caused by this PR; minor = edge case, missing test, guideline or
@@ -202,7 +208,7 @@ export function buildUserPrompt({
 
   if (diffPath) {
     parts.push(
-      `## Diff\nThe full unified diff is in \`${diffPath}\`. Read it first.` +
+      `## Diff\nThe full annotated diff is in \`${diffPath}\`. Read it first. Each hunk line starts with its line number in the new file.` +
       ' The working directory is the PR head: open any file to understand context, callers and existing tests' +
       ' before deciding on a finding.'
     );

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { resolveModel } from './command.mjs';
 import { DEFAULT_IGNORE, loadConfig } from './config.mjs';
-import { filterDiff, parseDiff, touchesAdded } from './diff.mjs';
+import { annotateDiff, filterDiff, parseDiff, relocate, touchesAdded } from './diff.mjs';
 import { buildReview, normalizeFindings, redactSecrets, redactText } from './format.mjs';
 import { dedupe, findingId, loadThreads, openFindings, resolveFindings, storeFindings, syncResolvedByHumans } from './findings.mjs';
 import { loadGuidelines } from './guidelines.mjs';
@@ -131,8 +131,10 @@ export async function runReview({ gh, repo, number, modelName, focus, full = fal
     if (checks) onStatus(`Checks: ${checks.results.map((r) => `${r.name}=${r.skipped ? 'skipped' : r.exitCode}`).join(', ') || 'none found'}`);
 
     const preMergeChecks = checksToEvaluate(config.pre_merge_checks);
-    const truncated = text.length > config.max_diff_chars;
-    const diffText = truncated ? text.slice(0, config.max_diff_chars) : text;
+    // The model sees an annotated diff with real file line numbers.
+    const annotated = annotateDiff(kept);
+    const truncated = annotated.length > config.max_diff_chars;
+    const diffText = truncated ? annotated.slice(0, config.max_diff_chars) : annotated;
     const common = { pr, focus, instructions: config.instructions, ignored, truncated, guidelines, checks, linkedIssues, labels, openFindings: open, learnings, preMergeChecks };
     const incremental = range ? { from: range.from, to: pr.headSha, commits: range.commits } : null;
 
@@ -144,11 +146,11 @@ export async function runReview({ gh, repo, number, modelName, focus, full = fal
       writeFileSync(diffPath, diffText);
       if (incremental) {
         incremental.diffPath = join(extraDir, 'incremental.diff');
-        writeFileSync(incremental.diffPath, inc.text.slice(0, config.max_diff_chars));
+        writeFileSync(incremental.diffPath, annotateDiff(inc.kept).slice(0, config.max_diff_chars));
       }
       prompt = buildUserPrompt({ ...common, diffPath, incremental });
     } else {
-      if (incremental) incremental.diffText = inc.text.slice(0, config.max_diff_chars);
+      if (incremental) incremental.diffText = annotateDiff(inc.kept).slice(0, config.max_diff_chars);
       prompt = buildUserPrompt({ ...common, diffText, incremental, fileContents: readChangedFiles(repoDir, kept, config.max_context_chars) });
     }
     const { output: review, usage } = await modelRunner({
@@ -164,6 +166,7 @@ export async function runReview({ gh, repo, number, modelName, focus, full = fal
     let findings = review.findings || [];
     if (inc) {
       const before = findings.length;
+      findings = normalizeFindings(findings).map((f) => relocate(kept, f));
       findings = findings.filter((f) => touchesAdded(inc.kept, String(f.path).replace(/^\.?\/+/, ''), Number(f.line), f.start_line == null ? undefined : Number(f.start_line)));
       if (findings.length < before) onStatus(`Dropped ${before - findings.length} finding(s) outside the new commits`);
     }
