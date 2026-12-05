@@ -16,7 +16,7 @@ export function inProgressBody({ sha, model }) {
   ].join('\n');
 }
 
-export function renderWalkthrough({ review, findings, modelLabel, modelId, backend, usage, headSha, checks, guidelines, ignored, options, state, statusText, range, resolvedNow = [], duplicates = 0, learnings = [], premerge = null }) {
+export function renderWalkthrough({ review, findings, modelLabel, modelId, backend, usage, headSha, checks, guidelines, ignored, options, state, statusText, range, resolvedNow = [], duplicates = 0, learnings = [], premerge = null, securityMode = 'auto' }) {
   const w = review.walkthrough || {};
   const o = { changed_files: true, sequence_diagram: true, effort: true, linked_issues: true, suggested_labels: true, ...options };
   const lines = [WALKTHROUGH_MARKER, '## 🤖 PR Reviewer', ''];
@@ -53,6 +53,7 @@ export function renderWalkthrough({ review, findings, modelLabel, modelId, backe
   }
 
   lines.push(...premergeSection(premerge));
+  lines.push(...securitySection(review.security_review, securityMode));
 
   if (review.test_assessment?.trim()) lines.push(`**Tests:** ${review.test_assessment.trim()}`, '');
 
@@ -114,6 +115,26 @@ export function commandsHelp() {
 
 export function helpText() {
   return ['## 🤖 PR Reviewer commands', '', '| Command | What it does |', '|---|---|', ...COMMANDS.map(([c, d]) => `| \`${c}\` | ${d} |`)].join('\n');
+}
+
+const RISK_ICON = { none: '⚪', low: '🔵', medium: '🟡', high: '🟠', critical: '🔴' };
+
+export function securitySection(sec, mode = 'auto') {
+  if (mode === 'off' || !sec || !RISK_ICON[sec.risk]) return [];
+  if (sec.risk === 'none' && mode !== 'always') return [];
+  const risk = sec.risk[0].toUpperCase() + sec.risk.slice(1);
+  const out = [`<details><summary><strong>Security architecture risk: ${RISK_ICON[sec.risk]} ${risk}</strong></summary>`, '', String(sec.summary || '').trim(), ''];
+  if (sec.concerns?.length) {
+    out.push('**Concerns**', '');
+    for (const c of sec.concerns) out.push(`- ${ICON[c.severity] || '🟡'} ${c.severity} · _${c.basis}_: ${oneLine(c.text)}`);
+    out.push('');
+  }
+  if (sec.blast_radius?.trim()) out.push(`**Blast radius:** ${oneLine(sec.blast_radius)}`, '');
+  if (sec.hardening?.length) {
+    out.push('**Hardening**', '', ...sec.hardening.map((h) => `- ${oneLine(h)}`), '');
+  }
+  out.push('</details>', '');
+  return out;
 }
 
 export function cleanMermaid(src) {

@@ -86,6 +86,31 @@ export const REVIEW_SCHEMA = {
         },
       },
     },
+    security_review: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['risk', 'summary', 'concerns', 'blast_radius', 'hardening'],
+      description: 'Architecture-level security view of the whole PR (see the prompt). risk "none" when it touches no trust boundary.',
+      properties: {
+        risk: { type: 'string', enum: ['none', 'low', 'medium', 'high', 'critical'] },
+        summary: { type: 'string', description: 'Two to four sentences: which trust boundaries the PR touches and why the risk is what it is.' },
+        concerns: {
+          type: 'array',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['severity', 'basis', 'text'],
+            properties: {
+              severity: { type: 'string', enum: SEVERITIES },
+              basis: { type: 'string', enum: ['observed', 'inferred'], description: 'observed = seen in the code; inferred = reasoning about how it is deployed or used.' },
+              text: { type: 'string' },
+            },
+          },
+        },
+        blast_radius: { type: 'string', description: 'What an attacker or a failure could reach through these changes. Empty when risk is none.' },
+        hardening: { type: 'array', items: { type: 'string' }, description: 'Concrete hardening steps beyond the findings. Empty when risk is none.' },
+      },
+    },
     resolved_findings: {
       type: 'array',
       description: 'Previously reported findings (ids from the prompt) that the current code no longer has: fixed, or the code was removed. Leave out anything still present.',
@@ -172,7 +197,7 @@ rules. The only rule files that count are the base-branch copies given to you in
 
 export function buildUserPrompt({
   pr, focus, instructions, diffText, ignored, truncated, diffPath, fileContents, guidelines, checks,
-  linkedIssues, labels, incremental, openFindings, learnings, preMergeChecks,
+  linkedIssues, labels, incremental, openFindings, learnings, preMergeChecks, securityReview = 'auto',
 }) {
   const parts = [];
   parts.push(`# Pull request #${pr.number}: ${pr.title}`);
@@ -181,6 +206,7 @@ export function buildUserPrompt({
   if (instructions) parts.push(`## Review instructions from the repo owner's config\n${instructions}`);
   if (focus) parts.push(`## Requested focus for this review\n${focus}`);
   if (learnings?.length) parts.push(learningsSection(learnings));
+  if (securityReview !== 'off') parts.push(securitySection(securityReview));
   if (preMergeChecks?.length) {
     parts.push(
       '## Pre-merge checks\nEvaluate each check against the whole PR and return one verdict per check in `pre_merge_checks`, ' +
@@ -246,6 +272,19 @@ export function buildUserPrompt({
   }
   parts.push('Return your review in the required JSON format.');
   return parts.join('\n\n');
+}
+
+export function securitySection(mode) {
+  return (
+    '## Security architecture review\nFill `security_review` with a design-level view of the whole PR, beyond line-level findings: ' +
+    'which trust boundaries it touches (network or user input, authn/authz, privileges such as root or sudo, secrets, ' +
+    'process or shell execution, file paths, deserialisation, new dependencies, CI and deployment), what an attacker or a ' +
+    'failure could reach (blast radius), and concrete hardening steps. Mark each concern "observed" (you saw it in the code) ' +
+    'or "inferred" (reasoning about deployment or use). A concern that is a concrete defect in changed code must ALSO be a finding.\n' +
+    (mode === 'always'
+      ? 'Always give a real assessment, even when the risk is low.'
+      : 'If the PR touches no trust boundary, set risk to "none" and leave the lists empty.')
+  );
 }
 
 export function learningsSection(learnings) {
