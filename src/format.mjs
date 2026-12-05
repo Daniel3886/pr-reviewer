@@ -101,3 +101,40 @@ export function redactText(text, secrets) {
   redactSecrets(req, secrets);
   return req.body;
 }
+
+// GitHub turns a bare @word into a mention: it notifies that account (or team) and links it.
+// Bot output must never do that, so every @word outside code is wrapped in backticks.
+// Code blocks and inline code are left alone (mentions don't fire there, and suggestion
+// blocks must stay byte-exact). Emails (a@b.com) are not mentions and are untouched.
+const MENTION = /(^|[^A-Za-z0-9`_])@([A-Za-z0-9][A-Za-z0-9-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)?)/g;
+
+export function noMentions(text) {
+  if (typeof text !== 'string' || !text.includes('@')) return text;
+  const out = [];
+  let fence = null;
+  for (const line of text.split('\n')) {
+    const m = line.match(/^\s*(`{3,}|~{3,})/);
+    if (fence) {
+      out.push(line);
+      if (m && m[1][0] === fence[0] && m[1].length >= fence.length && !line.trim().slice(m[1].length).trim()) fence = null;
+      continue;
+    }
+    if (m) { fence = m[1]; out.push(line); continue; }
+    // Split on inline code spans and only rewrite the parts outside them.
+    out.push(line.split(/(`+[^`]*`+)/).map((part, i) => (i % 2 ? part : part.replace(MENTION, '$1`@$2`'))).join(''));
+  }
+  return out.join('\n');
+}
+
+// Applies noMentions to every text field GitHub renders as Markdown in a write request.
+export function scrubMentions(value) {
+  if (Array.isArray(value)) return value.map(scrubMentions);
+  if (value && typeof value === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      out[k] = typeof v === 'string' && ['body', 'summary', 'text', 'description'].includes(k) ? noMentions(v) : scrubMentions(v);
+    }
+    return out;
+  }
+  return value;
+}

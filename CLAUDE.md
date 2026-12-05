@@ -14,3 +14,7 @@ GitHub Action that reviews pull requests with Claude (via Claude Code) or any Op
 - The first paragraph of the PR description becomes the release notes, so make it a
   short, plain summary of what changed for users of the action.
 - Repos using the action can pin `@v1`; the workflow moves that tag on each release.
+- Never @mention anyone: not in PR titles or descriptions, commit messages, release notes,
+  tags or anything the bot posts. A bare `@word` notifies a real GitHub account, so write
+  annotations, tags and package names in backticks (`@v1`, `@Transactional`). The bot's GitHub
+  client and the release workflow both escape stray mentions as a safety net.
