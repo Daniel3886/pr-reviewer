@@ -120,6 +120,22 @@ export class GitHub {
     return this.request('PATCH', `/repos/${repo}/issues/comments/${commentId}`, { body: { body } });
   }
 
+  getReviewComment(repo, commentId) {
+    return this.request('GET', `/repos/${repo}/pulls/comments/${commentId}`);
+  }
+
+  listReviewComments(repo, number) {
+    return this.paginate(`/repos/${repo}/pulls/${number}/comments`);
+  }
+
+  replyToReviewComment(repo, number, commentId, body) {
+    return this.request('POST', `/repos/${repo}/pulls/${number}/comments/${commentId}/replies`, { body: { body } });
+  }
+
+  reactReviewComment(repo, commentId, content) {
+    return this.request('POST', `/repos/${repo}/pulls/comments/${commentId}/reactions`, { body: { content } }).catch(() => null);
+  }
+
   createReview(repo, number, review) {
     return this.request('POST', `/repos/${repo}/pulls/${number}/reviews`, { body: review });
   }

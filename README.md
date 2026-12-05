@@ -16,7 +16,10 @@ Pull request review in the style of CodeRabbit. You pick the model.
 /review pause                             # stop automatic reviews on this PR
 /review resume                            # turn them back on
 /review help                              # list commands
+/ask why is this cache keyed by user?     # ask about the PR
 ```
+
+**Chat:** reply in any thread the bot started, for example "this can't be null, see init()". The bot re-reads the code and answers in the same thread. It withdraws the point if you're right and explains why if you're not. Starting a new review comment with `/ask` on any line works too.
 
 The bot reacts 👀 and posts two things:
 
@@ -37,6 +40,16 @@ The walkthrough also stores the bot's memory for the PR as a hidden state block.
 - **Triggers:** `pull_request` events `opened`, `reopened`, `ready_for_review` and `synchronize`.
 - **Skipped:** drafts (unless `auto_review.drafts` is true), PRs from forks (their workflows get no secrets, so a maintainer comments `/review`), authors in `auto_review.ignore_authors` (Dependabot and Renovate by default), titles containing `[skip review]`, and PRs paused with `/review pause`.
 - **Incremental:** the walkthrough remembers the last reviewed commit. Later runs send the model only the diff since that commit and keep only findings that touch lines added in it, so old findings are not repeated. The summary and walkthrough still cover the whole PR. After a force-push that rewrites history, the next run reviews the whole PR. `/review full` does that on demand.
+
+## Chat
+
+| Where | Trigger | Reply |
+|---|---|---|
+| PR conversation | `/ask [model=<name>] <question>` | A PR comment quoting the question |
+| Review thread started by the bot | Any reply | In the same thread |
+| Any line in the diff | A new review comment starting with `/ask` | In that thread |
+
+The model sees the thread, the diff hunk, the PR diff, and its own earlier walkthrough summary. With Claude models it can also open any file in the repo. Chat uses `chat_model` from the config if set, otherwise `default_model`. Replies run in their own job, so they don't wait behind a running review.
 
 ## What the reviewer checks
 

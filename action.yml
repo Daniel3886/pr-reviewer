@@ -5,6 +5,12 @@ branding:
   color: purple
 
 inputs:
+  action:
+    description: "What to run: review, chat (reply in a review thread) or ask (/ask)."
+    default: review
+  review_comment_id:
+    description: Review comment that triggered a chat reply.
+    default: ''
   pr_number:
     description: Pull request number (from the gate job).
     required: true
@@ -47,18 +53,21 @@ runs:
         fetch-depth: 1
 
     - name: Download check results
+      if: inputs.action == 'review'
       uses: actions/download-artifact@v4
       continue-on-error: true
       with:
         name: pr-review-checks
         path: ${{ runner.temp }}/pr-review-checks
 
-    - name: Review
+    - name: Run
       shell: bash
       run: node "$GITHUB_ACTION_PATH/src/main.mjs" review
       env:
         GITHUB_TOKEN: ${{ inputs.github_token }}
         PR_NUMBER: ${{ inputs.pr_number }}
+        ACTION: ${{ inputs.action }}
+        REVIEW_COMMENT_ID: ${{ inputs.review_comment_id }}
         COMMENT_ID: ${{ inputs.comment_id }}
         MODEL: ${{ inputs.model }}
         FOCUS: ${{ inputs.focus }}

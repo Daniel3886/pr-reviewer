@@ -87,6 +87,7 @@ export const COMMANDS = [
   ['/review pause', 'stop automatic reviews on this PR'],
   ['/review resume', 'turn automatic reviews back on'],
   ['/review help', 'show this list'],
+  ['/ask [model=<name>] <question>', 'ask about the PR; replying in a review thread works too'],
 ];
 
 export function commandsHelp() {

@@ -16,6 +16,7 @@ import { loadConfig } from './config.mjs';
 import { parseChecksFile, planChecks, runChecks, scrubEnv } from './checks.mjs';
 import { decide, handleControl } from './gate.mjs';
 import { GitHub } from './github.mjs';
+import { runChat } from './chat.mjs';
 import { runReview } from './review.mjs';
 
 const ACTIONS_BOT = 'github-actions[bot]';
@@ -42,10 +43,12 @@ async function gate() {
   }
 
   if (d.commentId) await gh.react(repo, d.commentId, 'eyes');
+  if (d.reviewCommentId) await gh.reactReviewComment(repo, d.reviewCommentId, 'eyes');
   console.log(`Action: ${d.action} on #${d.pr}${d.auto ? ' (automatic)' : ''}`);
   setOutput('action', d.action);
   setOutput('pr_number', String(d.pr));
   setOutput('comment_id', d.commentId ? String(d.commentId) : '');
+  setOutput('review_comment_id', d.reviewCommentId ? String(d.reviewCommentId) : '');
   setOutput('model', d.model || '');
   setOutput('focus', d.focus || '');
   setOutput('full', d.full ? 'true' : 'false');
@@ -95,9 +98,43 @@ function modelEnv(env) {
   return out;
 }
 
+// ---------- Actions: chat ----------
+
+async function actionChat() {
+  const env = process.env;
+  const repo = env.GITHUB_REPOSITORY;
+  const number = Number(env.PR_NUMBER);
+  const gh = new GitHub(env.GITHUB_TOKEN);
+  const kind = env.ACTION === 'chat' ? 'thread' : 'ask';
+  try {
+    await runChat({
+      gh, repo, number, kind,
+      reviewCommentId: Number(env.REVIEW_COMMENT_ID) || null,
+      question: env.FOCUS || '',
+      modelName: env.MODEL || null,
+      repoDir: env.GITHUB_WORKSPACE,
+      env: modelEnv(env),
+      botLogins: [ACTIONS_BOT],
+      post: true,
+      onStatus: console.log,
+    });
+  } catch (e) {
+    console.error(e);
+    const msg = `🤖 Sorry, I couldn't answer: ${e.message.split('\n')[0].slice(0, 300)}`;
+    if (kind === 'thread' && env.REVIEW_COMMENT_ID) {
+      const c = await gh.getReviewComment(repo, env.REVIEW_COMMENT_ID).catch(() => null);
+      await gh.replyToReviewComment(repo, number, c?.in_reply_to_id || env.REVIEW_COMMENT_ID, msg).catch(() => {});
+    } else {
+      await gh.comment(repo, number, msg).catch(() => {});
+    }
+    process.exitCode = 1;
+  }
+}
+
 // ---------- Actions: review ----------
 
 async function actionReview() {
+  if (process.env.ACTION === 'chat' || process.env.ACTION === 'ask') return actionChat();
   const env = process.env;
   const repo = env.GITHUB_REPOSITORY;
   const number = Number(env.PR_NUMBER);
@@ -133,7 +170,7 @@ async function local(argv) {
   const opt = (name) => { const i = argv.indexOf(`--${name}`); return i > -1 ? argv[i + 1] : null; };
   const m = target?.match(/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/) || target?.match(/^([^/\s]+\/[^#\s]+)#(\d+)$/);
   if (!m) {
-    console.error('Usage: node src/main.mjs local <owner/repo#N | PR URL> [--model X] [--focus "..."] [--run-checks] [--post] [--repo-dir DIR]');
+    console.error('Usage: node src/main.mjs local <owner/repo#N | PR URL> [--model X] [--focus "..."] [--run-checks] [--ask "question"] [--post] [--repo-dir DIR]');
     process.exit(2);
   }
   const [, repo, num] = m;
@@ -160,6 +197,14 @@ async function local(argv) {
   }
 
   const post = argv.includes('--post');
+  if (opt('ask')) {
+    const c = await runChat({
+      gh, repo, number: Number(num), kind: 'ask', question: opt('ask'), modelName: opt('model'), repoDir, post,
+      env: modelEnv(process.env), botLogins: [await gh.whoami()], onStatus: (s) => console.error(s),
+    });
+    console.log(c.body);
+    return;
+  }
   const r = await runReview({
     gh, repo, number: Number(num), modelName: opt('model'), focus: opt('focus'), repoDir, post,
     env: modelEnv(process.env), checks, botLogins: [await gh.whoami()], onStatus: (s) => console.error(s),

@@ -2,7 +2,8 @@
 // base-branch config and the walkthrough state. Control commands (pause,
 // resume, help) are handled here directly; they need no model.
 
-import { parseCommand } from './command.mjs';
+import { isBotThreadRoot } from './chat.mjs';
+import { parseAsk, parseCommand } from './command.mjs';
 import { loadConfig } from './config.mjs';
 import { globToRegExp } from './diff.mjs';
 import { embedState, findWalkthrough, statusBlock, upsertWalkthrough, withStatus, WALKTHROUGH_MARKER } from './state.mjs';
@@ -15,10 +16,15 @@ export async function decide({ eventName, event, repo, gh, allowed, trigger = '/
   if (eventName === 'issue_comment') {
     if (event.action !== 'created' || !event.issue?.pull_request) return none('not a new comment on a pull request');
     if (event.comment.user?.type === 'Bot') return none('comment by a bot');
-    const cmd = parseCommand(event.comment.body, trigger);
-    if (!cmd) return none('no command in the comment');
+    const ask = parseAsk(event.comment.body);
+    const cmd = ask ? null : parseCommand(event.comment.body, trigger);
+    if (!ask && !cmd) return none('no command in the comment');
     if (!allowed.includes(event.comment.author_association)) {
       return none(`@${event.comment.user?.login} is ${event.comment.author_association}; only ${allowed.join(', ')} may run commands`);
+    }
+    if (ask) {
+      if (!ask.question) return none('/ask without a question');
+      return { action: 'ask', pr: event.issue.number, commentId: event.comment.id, model: ask.model, focus: ask.question, full: false };
     }
     return {
       action: cmd.command, pr: event.issue.number, commentId: event.comment.id,
@@ -45,6 +51,19 @@ export async function decide({ eventName, event, repo, gh, allowed, trigger = '/
     if (state.paused) return none('automatic reviews are paused on this PR');
     if (state.reviewedSha === pr.head.sha) return none('this commit was already reviewed');
     return { action: 'review', pr: pr.number, auto: true };
+  }
+
+  if (eventName === 'pull_request_review_comment') {
+    const c = event.comment;
+    if (event.action !== 'created') return none('not a new review comment');
+    if (c.user?.type === 'Bot') return none('comment by a bot');
+    if (event.pull_request.head.repo?.full_name !== repo) return none('PR from a fork: review-comment events get no secrets');
+    if (!allowed.includes(c.author_association)) return none(`@${c.user?.login} is ${c.author_association}`);
+    const ask = parseAsk(c.body);
+    // GitHub sets in_reply_to_id to the thread's first comment.
+    const root = c.in_reply_to_id ? await gh.getReviewComment(repo, c.in_reply_to_id).catch(() => null) : null;
+    if (!ask && !isBotThreadRoot(root, botLogins)) return none('not a reply in a PR Reviewer thread, and no /ask');
+    return { action: 'chat', pr: event.pull_request.number, reviewCommentId: c.id, model: ask?.model || null };
   }
 
   return none(`event ${eventName} is not handled`);

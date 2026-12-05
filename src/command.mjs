@@ -29,6 +29,18 @@ export function parseCommand(body, trigger = '/review') {
   return { command: 'review', model, full, focus: tokens.join(' ') || null };
 }
 
+// /ask [model=<name>] <question>
+export function parseAsk(body) {
+  if (typeof body !== 'string') return null;
+  const m = body.match(/^\s*\/ask(?:[ \t]+|$)([\s\S]*)$/m);
+  if (!m) return null;
+  let text = m[1].trim();
+  let model = null;
+  const mm = text.match(/^model=(\S+)\s*/);
+  if (mm) { model = mm[1]; text = text.slice(mm[0].length); }
+  return { model, question: text.trim() };
+}
+
 const CLAUDE_ALIASES = {
   opus: 'claude-opus-5-5',
   sonnet: 'claude-sonnet-5-5',

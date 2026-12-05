@@ -28,7 +28,7 @@ export function commentBody(f) {
   if (f.suggestion != null && f.suggestion !== '') {
     s += `\n\n\`\`\`suggestion\n${f.suggestion.replace(/\n$/, '')}\n\`\`\``;
   }
-  if (f.id) s += `\n\n<!-- prr:${f.id} -->`;
+  s += f.id ? `\n\n<!-- prr:${f.id} -->` : '\n\n<!-- prr -->';
   return s;
 }
 

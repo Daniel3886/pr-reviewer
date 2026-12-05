@@ -15,9 +15,10 @@ inputs:
     default: OWNER,MEMBER,COLLABORATOR
 
 outputs:
-  action:     { description: "review, or none", value: "${{ steps.gate.outputs.action }}" }
+  action:     { description: "review, chat, ask, or none", value: "${{ steps.gate.outputs.action }}" }
   pr_number:  { description: PR number,          value: "${{ steps.gate.outputs.pr_number }}" }
   comment_id: { description: Triggering comment, value: "${{ steps.gate.outputs.comment_id }}" }
+  review_comment_id: { description: Triggering review comment, value: "${{ steps.gate.outputs.review_comment_id }}" }
   model:      { description: Requested model,    value: "${{ steps.gate.outputs.model }}" }
   focus:      { description: Extra instructions, value: "${{ steps.gate.outputs.focus }}" }
   full:       { description: "'true' for /review full", value: "${{ steps.gate.outputs.full }}" }
