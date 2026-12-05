@@ -1,0 +1,98 @@
+import { CATEGORY_LABEL, ICON, checksSection, severityCounts } from './format.mjs';
+import { WALKTHROUGH_MARKER, embedState, statusBlock } from './state.mjs';
+
+const ISSUE_ICON = { addressed: '✅', partial: '🟡', not_addressed: '❌', unclear: '❔' };
+const EFFORT = ['', 'trivial', 'simple', 'moderate', 'complex', 'very complex'];
+
+export function inProgressBody({ sha, model }) {
+  return [
+    WALKTHROUGH_MARKER,
+    '## 🤖 PR Reviewer',
+    '',
+    statusBlock(`> ⏳ **Review in progress** for \`${sha.slice(0, 7)}\` with \`${model}\`…`),
+    '',
+    '_The walkthrough will appear here when the review finishes._',
+  ].join('\n');
+}
+
+export function renderWalkthrough({ review, findings, modelLabel, modelId, backend, usage, headSha, checks, guidelines, ignored, options, state, statusText }) {
+  const w = review.walkthrough || {};
+  const o = { changed_files: true, sequence_diagram: true, effort: true, linked_issues: true, suggested_labels: true, ...options };
+  const lines = [WALKTHROUGH_MARKER, '## 🤖 PR Reviewer', ''];
+  lines.push(statusBlock(statusText || `> ✅ Reviewed \`${headSha.slice(0, 7)}\` with \`${modelLabel}\``), '');
+
+  lines.push('### Summary', '', review.summary.trim(), '');
+
+  if (o.changed_files && w.changes?.length) {
+    lines.push('### Changes', '', '| Files | Summary |', '|---|---|');
+    for (const c of w.changes) {
+      const files = (c.files || []).map((f) => `\`${f}\``).join('<br>');
+      lines.push(`| ${files} | ${oneLine(c.summary)} |`);
+    }
+    lines.push('');
+  }
+
+  const diagram = cleanMermaid(w.sequence_diagram);
+  if (o.sequence_diagram && diagram) {
+    lines.push('### Sequence diagram', '', '```mermaid', diagram, '```', '');
+  }
+
+  if (o.effort && Number.isInteger(w.effort)) {
+    const e = Math.min(5, Math.max(1, w.effort));
+    lines.push(`**Estimated review effort:** ${'🟦'.repeat(e)}${'⬜'.repeat(5 - e)} ${e}/5 (${EFFORT[e]}) · ${oneLine(w.effort_reason || '')}`, '');
+  }
+
+  if (o.linked_issues && w.linked_issues?.length) {
+    lines.push('### Linked issues', '', '| Issue | Status | Notes |', '|---|---|---|');
+    for (const i of w.linked_issues) lines.push(`| #${i.number} | ${ISSUE_ICON[i.status] || '❔'} ${i.status.replace('_', ' ')} | ${oneLine(i.note)} |`);
+    lines.push('');
+  }
+
+  if (review.test_assessment?.trim()) lines.push(`**Tests:** ${review.test_assessment.trim()}`, '');
+
+  const counts = severityCounts(findings);
+  lines.push(
+    counts.length
+      ? `**Findings this run:** ${counts.map(([s, n]) => `${ICON[s]} ${n} ${s}`).join(' · ')}`
+      : '**Findings this run:** none ✅'
+  );
+  if (findings.length) {
+    const cats = [...new Set(findings.map((f) => CATEGORY_LABEL[f.category]))];
+    lines[lines.length - 1] += ` · ${cats.join(', ')}`;
+  }
+
+  lines.push(...checksSection(checks));
+
+  const extras = [];
+  if (o.suggested_labels && w.suggested_labels?.length) extras.push(`Suggested labels: ${w.suggested_labels.map((l) => `\`${l}\``).join(', ')}`);
+  if (guidelines?.length) extras.push(`Checked against ${guidelines.map((g) => `\`${g.path}\``).join(', ')}`);
+  if (ignored?.length) extras.push(`Skipped ${ignored.length} ignored file(s)`);
+  if (extras.length) lines.push('', `<sub>${extras.join(' · ')}</sub>`);
+
+  const meta = [`model \`${modelId}\` via ${backend === 'claude' ? 'Claude Code' : 'OpenRouter'}`];
+  if (usage?.turns) meta.push(`${usage.turns} turns`);
+  if (usage?.costUsd != null) meta.push(`~$${Number(usage.costUsd).toFixed(3)}${backend === 'claude' ? ' API-equivalent' : ''}`);
+  lines.push('', `<sub>${meta.join(' · ')}</sub>`);
+  lines.push('', commandsHelp());
+
+  return embedState(lines.join('\n'), state);
+}
+
+export function commandsHelp() {
+  return [
+    '<details><summary>Commands</summary>',
+    '',
+    '- `/review [model=<name>] [focus…]`: review the PR',
+    '</details>',
+  ].join('\n');
+}
+
+export function cleanMermaid(src) {
+  if (!src || typeof src !== 'string') return '';
+  const s = src.replace(/^```(?:mermaid)?\s*/i, '').replace(/```\s*$/, '').trim();
+  return /^sequenceDiagram\b/.test(s) ? s : '';
+}
+
+function oneLine(s) {
+  return String(s ?? '').replace(/\s*\n\s*/g, ' ').replace(/\|/g, '\\|').trim();
+}
