@@ -18,6 +18,7 @@ Pull request review in the style of CodeRabbit. You pick the model.
 /review help                              # list commands
 /review resolve                           # resolve all of the bot's open threads
 /ask why is this cache keyed by user?     # ask about the PR
+/learn Use Instant, never Date            # teach a convention every later review follows
 ```
 
 **Chat:** reply in any thread the bot started, for example "this can't be null, see init()". The bot re-reads the code and answers in the same thread. It withdraws the point if you're right and explains why if you're not. Starting a new review comment with `/ask` on any line works too.
@@ -52,6 +53,17 @@ Each finding gets a stable id, and the walkthrough remembers it along with its r
 - The walkthrough shows `Open across all runs: N · ✅ M resolved`.
 
 In chat, if the bot re-checks the code and agrees the point is fixed or wrong, it resolves the thread itself. A developer simply disagreeing isn't enough. `/review resolve` closes every open thread the bot started.
+
+## Learnings
+
+The bot remembers your team's conventions and applies them to every later review and chat:
+
+- **`/learn <rule>`** in a PR comment adds a rule straight away.
+- **From chat:** if your reply states a lasting convention ("we never use field injection here"), the bot saves it as a rule and says so in its answer.
+- **Where they live:** one issue in the repo, **PR Reviewer learnings**, labelled `pr-reviewer-learnings`. Edit the list to change the rules, or close the issue to drop them all. The bot only trusts that issue if it opened it.
+- **Committed rules:** `.github/pr-review-learnings.md` on the base branch is read as well, one `- rule` per line.
+- **In the review:** the model must not flag code that follows a learning, and flags changed code that breaks one under the Guidelines category. The walkthrough shows `Applied N learnings`.
+- **Turning it off:** set `learnings.enabled` to `false`.
 
 ## Chat
 

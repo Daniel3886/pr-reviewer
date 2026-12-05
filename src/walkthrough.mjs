@@ -15,7 +15,7 @@ export function inProgressBody({ sha, model }) {
   ].join('\n');
 }
 
-export function renderWalkthrough({ review, findings, modelLabel, modelId, backend, usage, headSha, checks, guidelines, ignored, options, state, statusText, range, resolvedNow = [], duplicates = 0 }) {
+export function renderWalkthrough({ review, findings, modelLabel, modelId, backend, usage, headSha, checks, guidelines, ignored, options, state, statusText, range, resolvedNow = [], duplicates = 0, learnings = [] }) {
   const w = review.walkthrough || {};
   const o = { changed_files: true, sequence_diagram: true, effort: true, linked_issues: true, suggested_labels: true, ...options };
   const lines = [WALKTHROUGH_MARKER, '## 🤖 PR Reviewer', ''];
@@ -80,6 +80,7 @@ export function renderWalkthrough({ review, findings, modelLabel, modelId, backe
   const extras = [];
   if (o.suggested_labels && w.suggested_labels?.length) extras.push(`Suggested labels: ${w.suggested_labels.map((l) => `\`${l}\``).join(', ')}`);
   if (guidelines?.length) extras.push(`Checked against ${guidelines.map((g) => `\`${g.path}\``).join(', ')}`);
+  if (learnings?.length) extras.push(`Applied ${learnings.length} learning${learnings.length === 1 ? '' : 's'}`);
   if (ignored?.length) extras.push(`Skipped ${ignored.length} ignored file(s)`);
   if (extras.length) lines.push('', `<sub>${extras.join(' · ')}</sub>`);
 
@@ -100,6 +101,7 @@ export const COMMANDS = [
   ['/review help', 'show this list'],
   ['/review resolve', 'resolve all of the bot\'s open review threads'],
   ['/ask [model=<name>] <question>', 'ask about the PR; replying in a review thread works too'],
+  ['/learn <rule>', 'teach a convention that every later review follows'],
 ];
 
 export function commandsHelp() {

@@ -38,8 +38,8 @@ async function gate() {
     console.log(`Nothing to do: ${d.reason}`);
     return setOutput('action', 'none');
   }
-  if (['pause', 'resume', 'help'].includes(d.action)) {
-    await handleControl({ action: d.action, gh, repo, number: d.pr, commentId: d.commentId, botLogins });
+  if (['pause', 'resume', 'help', 'learn'].includes(d.action)) {
+    await handleControl({ action: d.action, gh, repo, number: d.pr, commentId: d.commentId, botLogins, text: d.focus, author: d.author });
     console.log(`Handled /review ${d.action}`);
     return setOutput('action', 'none');
   }

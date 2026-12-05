@@ -30,6 +30,13 @@ export function parseCommand(body, trigger = '/review') {
   return { command: 'review', model, full, focus: tokens.join(' ') || null };
 }
 
+// /learn <rule>
+export function parseLearn(body) {
+  if (typeof body !== 'string') return null;
+  const m = body.match(/^\s*\/learn(?:[ \t]+|$)([\s\S]*)$/m);
+  return m ? { rule: m[1].trim() } : null;
+}
+
 // /ask [model=<name>] <question>
 export function parseAsk(body) {
   if (typeof body !== 'string') return null;

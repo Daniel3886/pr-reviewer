@@ -7,6 +7,7 @@ import { filterDiff, parseDiff, touchesAdded } from './diff.mjs';
 import { buildReview, normalizeFindings, redactSecrets, redactText } from './format.mjs';
 import { dedupe, findingId, loadThreads, openFindings, resolveFindings, storeFindings, syncResolvedByHumans } from './findings.mjs';
 import { loadGuidelines } from './guidelines.mjs';
+import { loadLearnings } from './learnings.mjs';
 import { runModel } from './model.mjs';
 import { REVIEW_SCHEMA, SYSTEM_PROMPT, buildUserPrompt } from './prompt.mjs';
 import { embedState, findWalkthrough, upsertWalkthrough, withStatus } from './state.mjs';
@@ -114,21 +115,23 @@ export async function runReview({ gh, repo, number, modelName, focus, full = fal
       return { skipped: true, body };
     }
 
-    const [guidelines, linkedIssues, labels] = await Promise.all([
+    const [guidelines, linkedIssues, labels, learnings] = await Promise.all([
       loadGuidelines(gh, repo, pr.baseSha, allFiles.map((f) => f.path).filter(Boolean), {
         names: config.guideline_files,
         budget: config.max_guidelines_chars,
       }),
       config.walkthrough?.linked_issues === false ? [] : loadLinkedIssues(gh, repo, pr),
       gh.listLabels(repo).then((ls) => ls.map((l) => l.name)).catch(() => []),
+      config.learnings.enabled ? loadLearnings(gh, repo, pr.baseSha, botLogins, config.learnings.max_chars).catch(() => []) : [],
     ]);
+    if (learnings.length) onStatus(`Learnings: ${learnings.length}`);
     if (guidelines.length) onStatus(`Guidelines: ${guidelines.map((g) => g.path).join(', ')}`);
     if (linkedIssues.length) onStatus(`Linked issues: ${linkedIssues.map((i) => `#${i.number}`).join(', ')}`);
     if (checks) onStatus(`Checks: ${checks.results.map((r) => `${r.name}=${r.skipped ? 'skipped' : r.exitCode}`).join(', ') || 'none found'}`);
 
     const truncated = text.length > config.max_diff_chars;
     const diffText = truncated ? text.slice(0, config.max_diff_chars) : text;
-    const common = { pr, focus, instructions: config.instructions, ignored, truncated, guidelines, checks, linkedIssues, labels, openFindings: open };
+    const common = { pr, focus, instructions: config.instructions, ignored, truncated, guidelines, checks, linkedIssues, labels, openFindings: open, learnings };
     const incremental = range ? { from: range.from, to: pr.headSha, commits: range.commits } : null;
 
     let prompt;
@@ -201,7 +204,7 @@ export async function runReview({ gh, repo, number, modelName, focus, full = fal
     const walkthrough = redactText(renderWalkthrough({
       review, findings: built.findings, modelLabel: resolved.label, modelId: resolved.model, backend: resolved.backend,
       usage, headSha: pr.headSha, checks, guidelines, ignored, options: config.walkthrough, state: nextState, range,
-      resolvedNow, duplicates: duplicates.length,
+      resolvedNow, duplicates: duplicates.length, learnings,
     }), secrets);
 
     if (post) {

@@ -100,6 +100,22 @@ export class GitHub {
     }
   }
 
+  listIssuesByLabel(repo, label) {
+    return this.paginate(`/repos/${repo}/issues?state=open&labels=${encodeURIComponent(label)}`, 3);
+  }
+
+  createIssue(repo, issue) {
+    return this.request('POST', `/repos/${repo}/issues`, { body: issue });
+  }
+
+  updateIssue(repo, number, fields) {
+    return this.request('PATCH', `/repos/${repo}/issues/${number}`, { body: fields });
+  }
+
+  createLabel(repo, name, color, description) {
+    return this.request('POST', `/repos/${repo}/labels`, { body: { name, color, description } });
+  }
+
   getTree(repo, sha) {
     return this.request('GET', `/repos/${repo}/git/trees/${sha}?recursive=1`);
   }

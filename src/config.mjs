@@ -31,6 +31,8 @@ export const DEFAULTS = {
     base_branches: [],
     ignore_authors: ['dependabot[bot]', 'renovate[bot]'],
   },
+  // Rules learned from feedback (/learn, or chat), applied to reviews and chat.
+  learnings: { enabled: true, max_chars: 8000 },
   // Sections of the sticky walkthrough comment.
   walkthrough: {
     changed_files: true,
@@ -50,6 +52,7 @@ export async function loadConfig(gh, repo, ref) {
     const user = JSON.parse(raw);
     return { ...DEFAULTS, ...user, walkthrough: { ...DEFAULTS.walkthrough, ...(user.walkthrough || {}) },
       auto_review: { ...DEFAULTS.auto_review, ...(user.auto_review || {}) },
+      learnings: { ...DEFAULTS.learnings, ...(user.learnings || {}) },
     };
   } catch (e) {
     throw new Error(`Could not parse ${CONFIG_PATH}: ${e.message}`);

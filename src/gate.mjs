@@ -3,7 +3,8 @@
 // resume, help) are handled here directly; they need no model.
 
 import { isBotThreadRoot } from './chat.mjs';
-import { parseAsk, parseCommand } from './command.mjs';
+import { parseAsk, parseCommand, parseLearn } from './command.mjs';
+import { addLearning } from './learnings.mjs';
 import { loadConfig } from './config.mjs';
 import { globToRegExp } from './diff.mjs';
 import { embedState, findWalkthrough, statusBlock, upsertWalkthrough, withStatus, WALKTHROUGH_MARKER } from './state.mjs';
@@ -17,10 +18,15 @@ export async function decide({ eventName, event, repo, gh, allowed, trigger = '/
     if (event.action !== 'created' || !event.issue?.pull_request) return none('not a new comment on a pull request');
     if (event.comment.user?.type === 'Bot') return none('comment by a bot');
     const ask = parseAsk(event.comment.body);
-    const cmd = ask ? null : parseCommand(event.comment.body, trigger);
-    if (!ask && !cmd) return none('no command in the comment');
+    const learn = ask ? null : parseLearn(event.comment.body);
+    const cmd = ask || learn ? null : parseCommand(event.comment.body, trigger);
+    if (!ask && !learn && !cmd) return none('no command in the comment');
     if (!allowed.includes(event.comment.author_association)) {
       return none(`@${event.comment.user?.login} is ${event.comment.author_association}; only ${allowed.join(', ')} may run commands`);
+    }
+    if (learn) {
+      if (!learn.rule) return none('/learn without a rule');
+      return { action: 'learn', pr: event.issue.number, commentId: event.comment.id, focus: learn.rule, author: event.comment.user?.login };
     }
     if (ask) {
       if (!ask.question) return none('/ask without a question');
@@ -69,8 +75,12 @@ export async function decide({ eventName, event, repo, gh, allowed, trigger = '/
   return none(`event ${eventName} is not handled`);
 }
 
-export async function handleControl({ action, gh, repo, number, commentId, botLogins }) {
-  if (action === 'help') {
+export async function handleControl({ action, gh, repo, number, commentId, botLogins, text, author }) {
+  if (action === 'learn') {
+    const { added, issue } = await addLearning(gh, repo, botLogins, text, `#${number}${author ? `, @${author}` : ''}`);
+    const where = issue?.html_url ? ` ([all learnings](${issue.html_url}))` : '';
+    await gh.comment(repo, number, added ? `📝 Learned: _${text}_${where}` : `📝 Already known: _${text}_${where}`);
+  } else if (action === 'help') {
     await gh.comment(repo, number, helpText());
   } else {
     const { comment, state } = await findWalkthrough(gh, repo, number, botLogins);

@@ -11,6 +11,8 @@ import { redactText } from './format.mjs';
 import { runModel } from './model.mjs';
 import { loadPr } from './review.mjs';
 import { loadThreads, resolveThread } from './findings.mjs';
+import { addLearning, loadLearnings } from './learnings.mjs';
+import { learningsSection } from './prompt.mjs';
 import { embedState, findWalkthrough } from './state.mjs';
 
 export const CHAT_SCHEMA = {
@@ -19,6 +21,10 @@ export const CHAT_SCHEMA = {
   required: ['reply'],
   properties: {
     reply: { type: 'string', description: 'Your answer, in GitHub markdown. Concise: a few short paragraphs at most.' },
+    learning: {
+      type: 'string',
+      description: 'A lasting team convention or preference stated in the LATEST message by the developer, written as one standalone rule for future reviews (e.g. "Use Instant instead of Date for timestamps"). Empty string if the message states none.',
+    },
     resolve_thread: {
       type: 'boolean',
       description: 'Review threads only: true when the issue this thread is about is fixed in the current code, or you withdraw the point. False otherwise.',
@@ -33,6 +39,9 @@ export const CHAT_SYSTEM = `You are PR Reviewer, an expert code reviewer answeri
   developer is right, say so plainly and withdraw the point. If they are wrong, explain why with specifics.
 - You can read any file in the repository (the working directory is the PR head) and the PR diff.
 - Never claim you changed code: you can only read.
+- If the developer's latest message states a lasting convention for this codebase ("we never…", "always use…",
+  "this is intentional because our convention is…"), write it as one standalone rule in \`learning\`. Do not
+  invent learnings from one-off decisions about this PR.
 - In a review thread, set resolve_thread to true only when the issue is fixed in the current code or you
   withdraw the point after re-checking. A developer merely disagreeing is not enough.
 
@@ -73,10 +82,14 @@ export async function runChat({ gh, repo, number, kind, reviewCommentId, questio
   const { comment: wt, state } = await findWalkthrough(gh, repo, number, botLogins);
   const summary = wt?.body.match(/### Summary\n\n([\s\S]*?)\n\n/)?.[1];
   if (summary) parts.push(`## Your earlier summary of this PR\n${summary}`);
+  const learnings = config.learnings.enabled ? await loadLearnings(gh, repo, pr.baseSha, botLogins, config.learnings.max_chars).catch(() => []) : [];
+  if (learnings.length) parts.push(learningsSection(learnings));
 
   let root = null;
+  let asker = null;
   if (kind === 'thread') {
     const trigger = await gh.getReviewComment(repo, reviewCommentId);
+    asker = trigger.user?.login;
     const rootId = trigger.in_reply_to_id || trigger.id;
     root = rootId === trigger.id ? trigger : await gh.getReviewComment(repo, rootId);
     const thread = await loadThread(gh, repo, number, rootId);
@@ -111,6 +124,15 @@ export async function runChat({ gh, repo, number, kind, reviewCommentId, questio
   let body = redactText(`${output.reply.trim()}\n\n${footer}`, secrets);
   if (kind === 'ask') body = `> ${question.split('\n').join('\n> ')}\n\n${body}`;
 
+  let learned = null;
+  if (post && config.learnings.enabled && output.learning?.trim()) {
+    const { added, issue } = await addLearning(gh, repo, botLogins, output.learning, `#${number}${asker ? `, @${asker}` : ''}`).catch(() => ({ added: false }));
+    if (added) {
+      learned = output.learning.trim();
+      body = body.replace(/\n\n<sub>/, `\n\n📝 Learned for future reviews: _${learned}_${issue?.html_url ? ` ([edit](${issue.html_url}))` : ''}\n\n<sub>`);
+    }
+  }
+
   let resolvedThread = false;
   if (post) {
     if (kind === 'thread') await gh.replyToReviewComment(repo, number, root.id, body);
@@ -132,5 +154,5 @@ export async function runChat({ gh, repo, number, kind, reviewCommentId, questio
       }
     }
   }
-  return { body, output, root, resolved, resolvedThread };
+  return { body, output, root, resolved, resolvedThread, learned };
 }
