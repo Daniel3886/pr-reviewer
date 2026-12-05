@@ -135,7 +135,7 @@ export async function runReview({ gh, repo, number, modelName, focus, full = fal
     const annotated = annotateDiff(kept);
     const truncated = annotated.length > config.max_diff_chars;
     const diffText = truncated ? annotated.slice(0, config.max_diff_chars) : annotated;
-    const common = { pr, focus, instructions: config.instructions, ignored, truncated, guidelines, checks, linkedIssues, labels, openFindings: open, learnings, preMergeChecks };
+    const common = { pr, focus, instructions: config.instructions, ignored, truncated, guidelines, checks, linkedIssues, labels, openFindings: open, learnings, preMergeChecks, securityReview: config.security_review };
     const incremental = range ? { from: range.from, to: pr.headSha, commits: range.commits } : null;
 
     let prompt;
@@ -216,7 +216,7 @@ export async function runReview({ gh, repo, number, modelName, focus, full = fal
     const walkthrough = redactText(renderWalkthrough({
       review, findings: built.findings, modelLabel: resolved.label, modelId: resolved.model, backend: resolved.backend,
       usage, headSha: pr.headSha, checks, guidelines, ignored, options: config.walkthrough, state: nextState, range,
-      resolvedNow, duplicates: duplicates.length, learnings, premerge,
+      resolvedNow, duplicates: duplicates.length, learnings, premerge, securityMode: config.security_review,
     }), secrets);
 
     if (post) {

@@ -79,6 +79,22 @@ Every review publishes a GitHub check named **PR Reviewer**. In branch protectio
 
 `block_on_severity` (`none`, `critical`, `major` or `minor`) also fails the check while open findings of that severity or worse remain. Fixing them, or resolving their threads, clears the check on the next run.
 
+## Security architecture review
+
+Besides line-level findings, the model gives a design-level security view of the whole PR. It appears in the walkthrough as a collapsible **Security architecture risk: 🟠 High** section with:
+- a summary of the trust boundaries the PR touches
+- concerns, each marked _observed_ (seen in the code) or _inferred_ (reasoning about deployment or use)
+- the blast radius
+- concrete hardening steps
+
+`"security_review"` controls it:
+
+| Value | Behaviour |
+|---|---|
+| `auto` (default) | Shown only when the PR touches a trust boundary |
+| `always` | Always shown |
+| `off` | Never shown |
+
 ## Linters and scanners
 
 The checks job runs these on the PR's **changed files only**, before installing dependencies:

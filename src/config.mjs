@@ -47,6 +47,9 @@ export const DEFAULTS = {
   tools: { hadolint: true, actionlint: true, shellcheck: true, gitleaks: true, semgrep: true },
   // /fix: let the bot commit fixes for its findings to same-repo PR branches.
   fix: { enabled: true },
+  // Security architecture section in the walkthrough: auto (only when the PR touches a trust
+  // boundary), always, or off.
+  security_review: 'auto',
   // Sections of the sticky walkthrough comment.
   walkthrough: {
     changed_files: true,
