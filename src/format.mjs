@@ -1,4 +1,4 @@
-import { canComment, linesText } from './diff.mjs';
+import { canComment, linesText, relocate } from './diff.mjs';
 import { CATEGORIES, SEVERITIES } from './prompt.mjs';
 
 export const ICON = { critical: '🔴', major: '🟠', minor: '🟡', nit: '⚪' };
@@ -35,7 +35,8 @@ export function commentBody(f) {
 // Splits findings into inline review comments and ones that must go in the
 // review body because their line is not part of the diff.
 export function buildReview({ findings: raw, files, headSha, footer = '' }) {
-  const findings = normalizeFindings(raw);
+  // Fix wrong line numbers using the quoted line text before deciding inline vs outside.
+  const findings = normalizeFindings(raw).map((f) => relocate(files, f));
   const inline = [];
   const outside = [];
   for (const f of findings) {
