@@ -150,7 +150,7 @@ gate ──▶ checks ──▶ review
           read-only token
 ```
 
-- **checks** auto-detects commands for npm, pnpm, yarn, bun, Python (ruff, pytest), Go and Rust. You can override them in the config. This job runs the PR's own code, so it gets no secrets and only a read-only token.
+- **checks** auto-detects commands for npm, pnpm, yarn, bun, Python (ruff, pytest), Go, Rust, **Maven** (`mvn -B -ntp verify`) and **Gradle** (`gradle check`). For Java it uses `./mvnw` or `./gradlew` when present, otherwise `mvn` or `gradle` with the runner's JDK matching the project's Java version, and falls back to the official Maven or Gradle Docker image. Failing tests are summarised from the JUnit XML reports (test, message and first app stack frame), so the model gets them without reading the whole build log. You can override them in the config. This job runs the PR's own code, so it gets no secrets and only a read-only token.
 - **review** receives the check results as an artifact and runs the model you chose:
 
 | Model | Backend | Billing | What the model can see |

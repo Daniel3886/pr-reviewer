@@ -3,7 +3,7 @@
 // in a separate job that has no secrets and a read-only token.
 
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 const NO_TEST = /no test specified/;
@@ -72,6 +72,13 @@ export function detectChecks(dir) {
     commands.push({ name: 'go test', run: 'go test ./...' });
   }
 
+  if (has('pom.xml')) {
+    commands.push({ name: 'maven verify', label: 'mvn -B -ntp verify', run: jvmCommand('maven', javaVersion(read('pom.xml'))) });
+  } else if (has('build.gradle') || has('build.gradle.kts')) {
+    const build = read('build.gradle') + read('build.gradle.kts');
+    commands.push({ name: 'gradle check', label: 'gradle check', run: jvmCommand('gradle', javaVersion(build)) });
+  }
+
   if (has('Cargo.toml')) {
     commands.push({ name: 'clippy', run: 'cargo clippy --all-targets --quiet' });
     commands.push({ name: 'cargo test', run: 'cargo test --quiet' });
@@ -110,13 +117,92 @@ export async function runChecks(plan, dir, { maxOutput = 12_000, env = scrubEnv(
       results.push({ phase: 'check', name: c.name, run: c.run, skipped: true, exitCode: null, output: 'Skipped: setup failed.' });
       continue;
     }
-    log(`check: ${c.name}: ${c.run}`);
-    results.push({ phase: 'check', name: c.name, run: c.run, ...(await runCommand(c.run, dir, { timeoutMs, maxOutput, env })) });
+    log(`check: ${c.name}: ${c.label || c.run}`);
+    const r = await runCommand(c.run, dir, { timeoutMs, maxOutput, env });
+    const label = c.label || c.run;
+    if (r.output.includes(SKIP_MARK)) {
+      results.push({ phase: 'check', name: c.name, run: label, skipped: true, exitCode: null, output: r.output.slice(r.output.indexOf(SKIP_MARK) + SKIP_MARK.length).trim() });
+    } else {
+      results.push({ phase: 'check', name: c.name, run: label, ...r });
+    }
   }
+
+  // Build output is long; JUnit XML says exactly which tests failed and why.
+  const report = summarizeJUnitReports(dir);
+  if (report) results.push({ phase: 'check', name: 'test report', run: 'JUnit XML reports', exitCode: report.failed ? 1 : 0, durationMs: 0, output: report.text });
   return { source: plan.source, results };
 }
 
 const SKIP_MARK = '__PRR_SKIP__';
+
+// Java version a Maven or Gradle build targets, mapped to an LTS image tag.
+export function javaVersion(buildFile) {
+  const m = String(buildFile).match(/<(?:java\.version|maven\.compiler\.release|maven\.compiler\.target|release)>\s*(?:1\.)?(\d+)/)
+    || String(buildFile).match(/(?:languageVersion\s*(?:=|\.set\()\s*JavaLanguageVersion\.of\(|JavaVersion\.VERSION_(?:1_)?)(\d+)/)
+    || String(buildFile).match(/sourceCompatibility\s*=\s*['"]?(?:1\.)?(\d+)/);
+  const v = m ? Number(m[1]) : 21;
+  return v <= 17 ? 17 : v <= 21 ? 21 : 25;
+}
+
+// Wrapper script first, then the installed tool (using the runner's matching JDK
+// when GitHub provides JAVA_HOME_<v>_X64), then the official Docker image.
+export function jvmCommand(tool, java) {
+  const args = tool === 'maven' ? '-B -ntp verify' : 'check --no-daemon --console=plain';
+  const wrapper = tool === 'maven' ? './mvnw' : './gradlew';
+  const bin = tool === 'maven' ? 'mvn' : 'gradle';
+  const image = tool === 'maven' ? `maven:3-eclipse-temurin-${java}` : `gradle:jdk${java}`;
+  const cache = tool === 'maven' ? '-v pr-reviewer-m2:/root/.m2' : '-v pr-reviewer-gradle:/home/gradle/.gradle';
+  const useJdk = `jh=JAVA_HOME_${java}_X64; if [ -n "\${!jh}" ]; then export JAVA_HOME="\${!jh}"; export PATH="$JAVA_HOME/bin:$PATH"; fi`;
+  return `${useJdk}; ` +
+    `if [ -x ${wrapper} ]; then ${wrapper} ${args}; ` +
+    `elif command -v ${bin} >/dev/null 2>&1; then ${bin} ${args}; ` +
+    `elif command -v docker >/dev/null 2>&1; then docker pull -q ${image} >/dev/null 2>&1; docker run --rm -v "$PWD:/w" -w /w ${cache} ${image} ${bin} ${args}; ` +
+    `else echo "${SKIP_MARK} neither ${wrapper}, ${bin} nor docker is available"; fi`;
+}
+
+// Summarises failing tests from surefire/failsafe/gradle JUnit XML reports.
+export function summarizeJUnitReports(dir) {
+  const roots = ['target/surefire-reports', 'target/failsafe-reports', 'build/test-results'];
+  const files = [];
+  const walk = (d, depth) => {
+    let entries;
+    try { entries = readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      const p = join(d, e.name);
+      if (e.isDirectory() && depth < 3) walk(p, depth + 1);
+      else if (e.isFile() && /^TEST-.*\.xml$/.test(e.name)) files.push(p);
+    }
+  };
+  for (const r of roots) walk(join(dir, r), 0);
+  if (!files.length) return null;
+
+  let tests = 0;
+  let skipped = 0;
+  const failures = [];
+  for (const f of files.slice(0, 500)) {
+    const xml = readFileSync(f, 'utf8');
+    for (const s of xml.matchAll(/<testsuite\b([^>]*)>/g)) {
+      tests += Number(s[1].match(/\btests="(\d+)"/)?.[1] || 0);
+      skipped += Number(s[1].match(/\bskipped="(\d+)"/)?.[1] || 0);
+    }
+    for (const c of xml.matchAll(/<testcase\b([^>]*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g)) {
+      const body = c[2] || '';
+      const fail = body.match(/<(failure|error)\b([^>]*)>?([\s\S]*?)(?:<\/\1>|$)/);
+      if (!fail) continue;
+      const attr = (n) => c[1].match(new RegExp(`\\b${n}="([^"]*)"`))?.[1] || '';
+      const msg = decode(fail[2].match(/\bmessage="([^"]*)"/)?.[1] || fail[3].split('\n')[0] || fail[1]);
+      const at = decode(fail[3]).split('\n').find((l) => /^\s*at .*\(.*\.(java|kt):\d+\)/.test(l) && !/org\.(junit|opentest4j|assertj)/.test(l))?.trim();
+      failures.push(`- ${attr('classname')}.${attr('name')} (${fail[1]}): ${msg.slice(0, 300)}${at ? `\n    ${at}` : ''}`);
+    }
+  }
+  const lines = [`${tests} tests, ${failures.length} failed, ${skipped} skipped (${files.length} report files)`];
+  if (failures.length) lines.push(...failures.slice(0, 30), failures.length > 30 ? `…and ${failures.length - 30} more` : '');
+  return { failed: failures.length, text: lines.filter(Boolean).join('\n') };
+}
+
+function decode(s) {
+  return String(s).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+}
 
 // Single-quote a value for bash.
 export function shq(s) {
