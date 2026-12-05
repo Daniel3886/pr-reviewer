@@ -18,7 +18,5 @@
     ],
     "timeout_minutes": 10
   },
-  "packs": [],
-  "mode": "standard",
   "max_turns": 40
 }

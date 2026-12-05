@@ -1,14 +1,10 @@
 // Parses a PR comment like:
 //   /review
 //   /review model=opus
-//   /review model=opus +db +ci mode=mentor focus on the migration
-// Leading options (any order): model=<name>, mode=<standard|mentor>, +<pack>.
-// Everything after the options is free-text focus. Only the first line counts.
+//   /review model=openai/gpt-5 focus on the auth changes
 // Returns null when the comment is not a review command.
 
 const COMMAND_RE = /^\s*\/review(?:\s+|$)(.*)$/m;
-
-export const MODES = ['standard', 'mentor'];
 
 export function parseCommand(body, trigger = '/review') {
   if (typeof body !== 'string') return null;
@@ -20,23 +16,12 @@ export function parseCommand(body, trigger = '/review') {
 
   let rest = (m[1] || '').trim();
   let model = null;
-  let mode = null;
-  const packs = [];
-  for (;;) {
-    const opt = rest.match(/^(?:(model|mode)=(\S+)|\+([\w-]+))(?:\s+|$)/);
-    if (!opt) break;
-    if (opt[1] === 'model') model = opt[2];
-    else if (opt[1] === 'mode') mode = opt[2].toLowerCase();
-    else if (!packs.includes(opt[3].toLowerCase())) packs.push(opt[3].toLowerCase());
-    rest = rest.slice(opt[0].length);
+  const modelMatch = rest.match(/^model=(\S+)\s*/);
+  if (modelMatch) {
+    model = modelMatch[1];
+    rest = rest.slice(modelMatch[0].length);
   }
-  return { model, mode, packs, focus: rest.trim() || null };
-}
-
-export function resolveMode(mode) {
-  const m = (mode || 'standard').toLowerCase();
-  if (!MODES.includes(m)) throw new Error(`Unknown mode \`${mode}\`. Use one of: ${MODES.join(', ')}.`);
-  return m;
+  return { model, focus: rest.trim() || null };
 }
 
 const CLAUDE_ALIASES = {

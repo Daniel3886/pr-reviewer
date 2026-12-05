@@ -14,12 +14,6 @@ inputs:
   focus:
     description: Extra instructions from the comment.
     default: ''
-  packs:
-    description: Comma-separated review packs (db, ci, docker, security, prod).
-    default: ''
-  mode:
-    description: Review mode, `standard` or `mentor`; empty means the configured default.
-    default: ''
   comment_id:
     description: Triggering comment id, for status reactions.
     default: ''
@@ -65,8 +59,6 @@ runs:
         COMMENT_ID: ${{ inputs.comment_id }}
         MODEL: ${{ inputs.model }}
         FOCUS: ${{ inputs.focus }}
-        PACKS: ${{ inputs.packs }}
-        MODE: ${{ inputs.mode }}
         CHECKS_PATH: ${{ runner.temp }}/pr-review-checks/checks.json
         CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.claude_code_oauth_token }}
         ANTHROPIC_API_KEY: ${{ inputs.anthropic_api_key }}

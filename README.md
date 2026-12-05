@@ -10,8 +10,6 @@ Comment on any PR:
 /review model=haiku                       # quick, cheap pass
 /review model=openai/gpt-5                # any OpenRouter model
 /review model=opus focus on the auth flow # extra instructions for this run
-/review +db +ci                           # add review packs (extra checklists and tools)
-/review model=opus +security mode=mentor  # mentor mode: concepts and interview questions
 ```
 
 The bot reacts 👀, then posts one GitHub review with:
@@ -29,24 +27,6 @@ The bot reacts 👀, then posts one GitHub review with:
 | Linters and type checks | Runs them on the PR head, then reports problems in the changed lines and groups repeats |
 | `CLAUDE.md` / `AGENTS.md` | Loads these files from the base branch, at the repo root and in every directory with a changed file. Flags code that breaks a rule, quoting the rule. Also flags PRs that leave one of these files stale |
 
-## Review packs
-
-Add any of these to the command (`/review +db +docker`), or turn them on for every run with `"packs"` in the config. Each pack adds a checklist to the prompt. Some also run a tool in the checks job, only when the files it inspects exist, inside a container with no network.
-
-| Pack | Checks | Tool |
-|---|---|---|
-| `+db` | Edited applied migrations, data loss (deleting instead of backfilling), NOT NULL on populated tables, locking, expand/contract, entity vs schema, N+1, transactions | none |
-| `+ci` | Actions pinned to a SHA, least-privilege `permissions:`, `pull_request_target`, script injection, persisted credentials | actionlint |
-| `+docker` | Multi-stage, non-root, pinned base, layer caching, `.dockerignore`, secrets in layers, healthcheck, JVM container memory | hadolint |
-| `+security` | Injection, authn/authz, input validation, hard-coded secrets, Spring Actuator/CSRF/CORS, risky dependencies, exposed network services | gitleaks |
-| `+prod` | Config per environment, timeouts and retries, graceful shutdown, logging and health, backups, least privilege, fail-fast startup | none |
-
-Pack tools run with Docker, which GitHub's Ubuntu runners have. Locally they are skipped when Docker is not running.
-
-## Mentor mode
-
-`/review mode=mentor` (or `"mode": "mentor"` in the config) applies the same bar for findings, but each finding also names the **concept**, explains **why it matters in production**, and gives an **interview question**. The summary gains an *Interview prep* section: questions about the design decisions in the PR, with model answers folded away so you can try first.
-
 ## How it runs
 
 A run is three jobs:
@@ -58,7 +38,7 @@ gate ──▶ checks ──▶ review
           read-only token
 ```
 
-- **checks** auto-detects commands for npm, pnpm, yarn, bun, Python (ruff, pytest), Go, Rust, Maven (`mvn verify`, using `mvnw` if present) and Gradle (`gradle check`). For Java it picks the JDK version the build asks for and reads the JUnit XML reports, so the review lists exactly which tests failed. You can override them in the config. This job runs the PR's own code, so it gets no secrets and only a read-only token.
+- **checks** auto-detects commands for npm, pnpm, yarn, bun, Python (ruff, pytest), Go and Rust. You can override them in the config. This job runs the PR's own code, so it gets no secrets and only a read-only token.
 - **review** receives the check results as an artifact and runs the model you chose:
 
 | Model | Backend | Billing | What the model can see |
@@ -113,7 +93,6 @@ Add `.github/pr-review.json` on the repo's **default branch** ([full example](ex
 ```bash
 node src/main.mjs local owner/repo#123 --model haiku                 # dry run, prints the review
 node src/main.mjs local owner/repo#123 --model haiku --run-checks    # also runs tests/linters
-node src/main.mjs local owner/repo#123 --packs db,ci --mode mentor --run-checks
 node src/main.mjs local https://github.com/o/r/pull/123 --model opus --post
 ```
 

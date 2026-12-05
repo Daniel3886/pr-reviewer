@@ -2,7 +2,6 @@
 # Then comment on a PR:  /review              (default model)
 #                        /review model=opus   (pick a model)
 #                        /review model=openai/gpt-5 focus on the SQL changes
-#                        /review +db +ci mode=mentor   (extra checklists, interview-prep notes)
 name: PR review
 
 on:
@@ -27,8 +26,6 @@ jobs:
       comment_id: ${{ steps.gate.outputs.comment_id }}
       model: ${{ steps.gate.outputs.model }}
       focus: ${{ steps.gate.outputs.focus }}
-      mode: ${{ steps.gate.outputs.mode }}
-      packs: ${{ steps.gate.outputs.packs }}
     steps:
       - id: gate
         uses: __ACTION_REPO__/gate@main
@@ -47,7 +44,6 @@ jobs:
       - uses: __ACTION_REPO__/checks@main
         with:
           pr_number: ${{ needs.gate.outputs.pr_number }}
-          packs: ${{ needs.gate.outputs.packs }}
 
   review:
     needs: [gate, checks]
@@ -65,8 +61,6 @@ jobs:
           pr_number: ${{ needs.gate.outputs.pr_number }}
           model: ${{ needs.gate.outputs.model }}
           focus: ${{ needs.gate.outputs.focus }}
-          packs: ${{ needs.gate.outputs.packs }}
-          mode: ${{ needs.gate.outputs.mode }}
           comment_id: ${{ needs.gate.outputs.comment_id }}
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           openrouter_api_key: ${{ secrets.OPENROUTER_API_KEY }}
