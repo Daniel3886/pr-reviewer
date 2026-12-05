@@ -30,6 +30,15 @@ export function parseCommand(body, trigger = '/review') {
   return { command: 'review', model, full, focus: tokens.join(' ') || null };
 }
 
+// /fix [model=<name>] [finding ids…]
+export function parseFix(body) {
+  if (typeof body !== 'string') return null;
+  const m = body.match(/^\s*\/fix(?:[ \t]+|$)(.*)$/m);
+  if (!m) return null;
+  const model = m[1].match(/\bmodel=(\S+)/)?.[1] || null;
+  return { model, ids: [...m[1].matchAll(/\bf[0-9a-f]{8}\b/g)].map((x) => x[0]) };
+}
+
 // /learn <rule>
 export function parseLearn(body) {
   if (typeof body !== 'string') return null;

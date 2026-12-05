@@ -19,6 +19,7 @@ Pull request review in the style of CodeRabbit. You pick the model.
 /review resolve                           # resolve all of the bot's open threads
 /ask why is this cache keyed by user?     # ask about the PR
 /learn Use Instant, never Date            # teach a convention every later review follows
+/fix                                      # commit fixes for all open findings (/fix in a thread: just that one)
 ```
 
 **Chat:** reply in any thread the bot started, for example "this can't be null, see init()". The bot re-reads the code and answers in the same thread. It withdraws the point if you're right and explains why if you're not. Starting a new review comment with `/ask` on any line works too.
@@ -91,6 +92,22 @@ The checks job runs these on the PR's **changed files only**, before installing 
 | semgrep (`p/default`) | changed code and config files | common security bugs (`eval`, injection, weak crypto, …) |
 
 The tools run as Docker images on the runner. A tool that isn't available is shown as skipped, not failed. The model reports problems on changed lines (as Lint, or Security for gitleaks and semgrep), groups repeats and drops false positives. Turn tools off one by one with `"tools": { "semgrep": false }`.
+
+## `/fix`
+
+`/fix` in the PR conversation fixes every open finding. `/fix f1a2b3c4 f5d6e7f8` fixes only those finding ids, and `/fix` as a reply inside a finding's thread fixes just that one. Claude edits the PR branch, then the bot commits as `github-actions[bot]` and pushes. It then:
+
+- replies `✅ Addressed in <sha>` in each fixed thread and resolves it
+- posts a summary of what was fixed and what was skipped, with reasons (a wrong finding, or one that needs a human decision)
+
+Limits and safety:
+- **Tools:** Claude only has Read, Grep, Glob, Edit and Write, with no shell and no network. It can't run tests, so review the commit.
+- **Git is out of reach:** `.git` is moved out of the working tree while Claude runs, so it can't plant hooks or change git config. Git then runs with hooks and fsmonitor disabled.
+- **The push token** is never in Claude's environment.
+- **Workflows:** changes under `.github/workflows/` are always dropped.
+- **Same-repo PRs only.** The bot can't push to a fork.
+- **CI:** GitHub doesn't start workflows for commits pushed by GitHub Actions. Push again to run CI, and comment `/review` to review the fix.
+- **Turning it off:** set `"fix": { "enabled": false }`.
 
 ## Learnings
 
@@ -198,6 +215,7 @@ This uses your `gh` login and your local `claude` login. `--run-checks` runs the
 ## Security model
 
 - Only commenters who are `OWNER`, `MEMBER` or `COLLABORATOR` can trigger a review. Set this with `allowed_associations` on the gate action.
+- Only the `fix` job can write to the repo (`contents: write`). See [`/fix`](#fix) for how it is locked down.
 - PR code runs **only** in the `checks` job. That job has no secrets and a read-only token, and the environment of the command step is scrubbed. Its output reaches the review job only as size-limited data.
 - In the review job, Claude Code has read-only tools only (`Read`, `Grep`, `Glob`). The PR's `.claude/settings*.json`, `.mcp.json` and auto-loaded `CLAUDE.md` are ignored (`--setting-sources user --strict-mcp-config`). The base-branch copies of the guideline files are passed in explicitly instead.
 - The GitHub token is not passed to the model process. Secret values are redacted from the review text before it is posted.
