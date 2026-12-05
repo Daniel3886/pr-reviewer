@@ -14,7 +14,7 @@ export class GitHub {
         Authorization: `Bearer ${this.token}`,
         Accept: accept,
         'X-GitHub-Api-Version': '2022-11-28',
-        'User-Agent': 'ai-pr-reviewer',
+        'User-Agent': 'pr-reviewer',
         ...(body ? { 'Content-Type': 'application/json' } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
@@ -48,6 +48,10 @@ export class GitHub {
       if (e.status === 404) return null;
       throw e;
     }
+  }
+
+  getTree(repo, sha) {
+    return this.request('GET', `/repos/${repo}/git/trees/${sha}?recursive=1`);
   }
 
   react(repo, commentId, content) {

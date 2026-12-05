@@ -1,5 +1,5 @@
 {
-  "name": "ai-pr-reviewer",
+  "name": "pr-reviewer",
   "version": "0.1.0",
   "private": true,
   "type": "module",

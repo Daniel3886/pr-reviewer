@@ -53,7 +53,7 @@ function post(baseUrl, apiKey, body) {
     headers: {
       Authorization: `Bearer ${apiKey}`,
       'Content-Type': 'application/json',
-      'X-Title': 'ai-pr-reviewer',
+      'X-Title': 'pr-reviewer',
     },
     body: JSON.stringify(body),
   });

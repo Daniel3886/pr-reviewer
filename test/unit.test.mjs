@@ -84,7 +84,7 @@ test('buildReview splits inline vs outside findings', () => {
     review: {
       summary: 'Changes b.',
       findings: [
-        { path: 'src/app.js', line: 2, severity: 'major', title: 'b changed', body: 'Why 3?', suggestion: 'const b = 2;' },
+        { path: 'src/app.js', line: 2, severity: 'major', category: 'tests', title: 'b changed', body: 'Why 3?', suggestion: 'const b = 2;' },
         { path: 'src/app.js', line: 50, severity: 'critical', title: 'far away', body: 'Elsewhere.' },
         { path: './src/app.js', line: 3, start_line: 2, severity: 'weird', title: 'range', body: 'r' },
       ],
@@ -110,4 +110,17 @@ test('redactSecrets', () => {
   redactSecrets(req, ['sk-secret-123456', undefined, 'short']);
   assert.equal(req.body, 'token [REDACTED] leaked');
   assert.equal(req.comments[0].body, 'also [REDACTED]');
+});
+
+test('no-op suggestions are dropped', () => {
+  const files = parseDiff(DIFF);
+  const built = buildReview({
+    review: { summary: 's', findings: [
+      { path: 'src/app.js', line: 2, severity: 'minor', category: 'bug', title: 'same', body: 'b', suggestion: 'const b = 3;' },
+      { path: 'src/app.js', line: 3, severity: 'minor', category: 'bug', title: 'diff', body: 'b', suggestion: 'const c = 5;' },
+    ] },
+    files, modelLabel: 'x', modelId: 'x', backend: 'claude', headSha: 'abcdef1',
+  });
+  assert.doesNotMatch(built.request.comments[0].body, /suggestion/);
+  assert.match(built.request.comments[1].body, /```suggestion\nconst c = 5;/);
 });

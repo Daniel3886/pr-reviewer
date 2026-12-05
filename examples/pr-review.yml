@@ -1,0 +1,66 @@
+# Copy to .github/workflows/pr-review.yml in any repo you want reviewed.
+# Then comment on a PR:  /review              (default model)
+#                        /review model=opus   (pick a model)
+#                        /review model=openai/gpt-5 focus on the SQL changes
+name: PR review
+
+on:
+  issue_comment:
+    types: [created]
+
+concurrency:
+  group: pr-review-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  gate:
+    if: github.event.issue.pull_request && startsWith(github.event.comment.body, '/review')
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write          # 👀 reaction on the comment
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+      pr_number: ${{ steps.gate.outputs.pr_number }}
+      comment_id: ${{ steps.gate.outputs.comment_id }}
+      model: ${{ steps.gate.outputs.model }}
+      focus: ${{ steps.gate.outputs.focus }}
+    steps:
+      - id: gate
+        uses: __ACTION_REPO__/gate@main
+
+  # Runs the PR's tests and linters. This executes PR code, so this job gets
+  # no secrets and a read-only token.
+  checks:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: __ACTION_REPO__/checks@main
+        with:
+          pr_number: ${{ needs.gate.outputs.pr_number }}
+
+  review:
+    needs: [gate, checks]
+    if: always() && needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+      actions: read          # download the checks artifact
+    steps:
+      - uses: __ACTION_REPO__@main
+        with:
+          pr_number: ${{ needs.gate.outputs.pr_number }}
+          model: ${{ needs.gate.outputs.model }}
+          focus: ${{ needs.gate.outputs.focus }}
+          comment_id: ${{ needs.gate.outputs.comment_id }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          openrouter_api_key: ${{ secrets.OPENROUTER_API_KEY }}

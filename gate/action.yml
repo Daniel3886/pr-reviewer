@@ -1,0 +1,31 @@
+name: PR Reviewer · gate
+description: Checks that a comment is a /review command from a trusted commenter, reacts 👀, and outputs the parsed command.
+
+inputs:
+  github_token:
+    description: Token used to add the 👀 reaction.
+    default: ${{ github.token }}
+  trigger:
+    description: Comment prefix that starts a review.
+    default: /review
+  allowed_associations:
+    description: Comma-separated commenter roles allowed to trigger a review.
+    default: OWNER,MEMBER,COLLABORATOR
+
+outputs:
+  run:        { description: "'true' when a review should run", value: "${{ steps.gate.outputs.run }}" }
+  pr_number:  { description: PR number,           value: "${{ steps.gate.outputs.pr_number }}" }
+  comment_id: { description: Triggering comment,  value: "${{ steps.gate.outputs.comment_id }}" }
+  model:      { description: Requested model,     value: "${{ steps.gate.outputs.model }}" }
+  focus:      { description: Extra instructions,  value: "${{ steps.gate.outputs.focus }}" }
+
+runs:
+  using: composite
+  steps:
+    - id: gate
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/../src/main.mjs" gate
+      env:
+        GITHUB_TOKEN: ${{ inputs.github_token }}
+        TRIGGER: ${{ inputs.trigger }}
+        ALLOWED_ASSOCIATIONS: ${{ inputs.allowed_associations }}

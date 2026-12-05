@@ -10,7 +10,7 @@ export function parseDiff(diffText) {
   for (const raw of diffText.split('\n')) {
     if (raw.startsWith('diff --git ')) {
       const m = raw.match(/^diff --git a\/(.+?) b\/(.+)$/);
-      file = { path: m ? m[2] : null, oldPath: m ? m[1] : null, deleted: false, lines: new Set(), added: new Set(), chunks: [] };
+      file = { path: m ? m[2] : null, oldPath: m ? m[1] : null, deleted: false, lines: new Set(), added: new Set(), content: new Map(), chunks: [] };
       file.chunks.push(raw);
       files.push(file);
       inHunk = false;
@@ -41,9 +41,11 @@ export function parseDiff(diffText) {
     if (raw.startsWith('+')) {
       file.lines.add(newLine);
       file.added.add(newLine);
+      file.content.set(newLine, raw.slice(1));
       newLine++;
     } else if (raw.startsWith(' ')) {
       file.lines.add(newLine);
+      file.content.set(newLine, raw.slice(1));
       newLine++;
     } else if (raw.startsWith('-') || raw.startsWith('\\')) {
       // removed line or "\ No newline at end of file": no new-side line number
@@ -93,6 +95,18 @@ export function filterDiff(files, patterns) {
 
 // A finding can be placed inline only when its line (and start_line) are
 // on the new side of a hunk in that file.
+// The new-side text of lines start..end, or null if any line is not in the diff.
+export function linesText(files, path, start, end) {
+  const f = files.find((x) => x.path === path);
+  if (!f) return null;
+  const out = [];
+  for (let n = start; n <= end; n++) {
+    if (!f.content.has(n)) return null;
+    out.push(f.content.get(n));
+  }
+  return out.join('\n');
+}
+
 export function canComment(files, path, line, startLine) {
   const f = files.find((x) => x.path === path && !x.deleted);
   if (!f || !Number.isInteger(line) || !f.lines.has(line)) return false;

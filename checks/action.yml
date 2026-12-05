@@ -1,0 +1,45 @@
+name: PR Reviewer · checks
+description: >
+  Runs the repo's tests, linters and type checks on the PR head and uploads the results for the review job.
+  This executes PR code: use it in a job with no secrets and read-only permissions.
+
+inputs:
+  pr_number:
+    description: Pull request number.
+    required: true
+  github_token:
+    description: Read-only token, used only to read the PR and the base-branch config before any PR code runs.
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Check out PR head
+      uses: actions/checkout@v4
+      with:
+        ref: refs/pull/${{ inputs.pr_number }}/head
+        persist-credentials: false
+        fetch-depth: 1
+
+    - name: Plan checks
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/../src/main.mjs" checks-plan
+      env:
+        GITHUB_TOKEN: ${{ inputs.github_token }}
+        PR_NUMBER: ${{ inputs.pr_number }}
+        CHECKS_PLAN: ${{ runner.temp }}/pr-review-plan.json
+
+    # No token or secret in this step's environment: this is where PR code runs.
+    - name: Run checks
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/../src/main.mjs" checks-run
+      env:
+        CHECKS_PLAN: ${{ runner.temp }}/pr-review-plan.json
+        CHECKS_OUT: ${{ runner.temp }}/pr-review-checks/checks.json
+
+    - name: Upload results
+      uses: actions/upload-artifact@v4
+      with:
+        name: pr-review-checks
+        path: ${{ runner.temp }}/pr-review-checks/checks.json
+        retention-days: 3

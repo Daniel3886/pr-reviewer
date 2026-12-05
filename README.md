@@ -1,4 +1,4 @@
-# ai-pr-reviewer
+# pr-reviewer
 
 On-demand pull request review in the style of CodeRabbit. You pick the model every time.
 
@@ -12,65 +12,98 @@ Comment on any PR:
 /review model=opus focus on the auth flow # extra instructions for this run
 ```
 
-The bot reacts 👀, reviews the PR, and posts one GitHub review with:
-- a summary and severity counts
-- inline comments on the changed lines, with one-click `suggestion` blocks where the fix is exact
+The bot reacts 👀, then posts one GitHub review with:
+- a summary, severity counts, and a **Tests** assessment
+- a **Checks** table: the repo's tests, linters and type checks, run on the PR head
+- inline comments on changed lines, each tagged with a category (Bug, Security, Performance, Tests, Lint, Guidelines, Docs, Maintainability) and a one-click `suggestion` where the fix is exact
 - findings that fall outside the diff, listed in the summary
 
-## How it works
+## What the reviewer checks
+
+| Area | How |
+|---|---|
+| Bugs, security, performance | Reads the diff, then explores the repo for callers and context |
+| Tests | Looks for tests covering each changed behaviour and checks that the new tests actually assert it. Runs the test suite and works out which failures this PR causes and which were already there |
+| Linters and type checks | Runs them on the PR head, then reports problems in the changed lines and groups repeats |
+| `CLAUDE.md` / `AGENTS.md` | Loads these files from the base branch, at the repo root and in every directory with a changed file. Flags code that breaks a rule, quoting the rule. Also flags PRs that leave one of these files stale |
+
+## How it runs
+
+A run is three jobs:
+
+```
+gate ──▶ checks ──▶ review
+ 👀       runs PR code      calls the model,
+          no secrets,       posts the review
+          read-only token
+```
+
+- **checks** auto-detects commands for npm, pnpm, yarn, bun, Python (ruff, pytest), Go and Rust. You can override them in the config. This job runs the PR's own code, so it gets no secrets and only a read-only token.
+- **review** receives the check results as an artifact and runs the model you chose:
 
 | Model | Backend | Billing | What the model can see |
 |---|---|---|---|
-| `opus`, `sonnet`, `haiku`, `fable`, `claude-*` | Claude Code CLI, headless, on the runner | Your Pro/Max plan (`CLAUDE_CODE_OAUTH_TOKEN`) or `ANTHROPIC_API_KEY` | Agentic: reads the diff, then explores the whole repo (Read/Grep/Glob) for callers, tests and context |
-| `vendor/model` (e.g. `google/gemini-2.5-pro`) | OpenRouter chat API | Your OpenRouter key | Single pass: the diff plus the full new contents of the changed files |
+| `opus`, `sonnet`, `haiku`, `fable`, `claude-*` | Claude Code CLI, headless | Your Pro/Max plan (`CLAUDE_CODE_OAUTH_TOKEN`) or `ANTHROPIC_API_KEY` | Agentic: the diff, check results and guidelines, plus read-only access to the whole repo |
+| `vendor/model` (e.g. `google/gemini-2.5-pro`) | OpenRouter chat API | Your OpenRouter key | Single pass: the diff, the changed files, check results and guidelines |
 
 ## Setup
 
-1. **Publish this repo** to GitHub, e.g. `you/ai-pr-reviewer`. It can be private only if the repos using it are in the same account and you allow access under *Settings → Actions → General → Access*. A public repo is simpler.
+1. **Publish this repo** to GitHub, e.g. `you/pr-reviewer`. A public repo is simplest. A private one only works for repos in the same account, after you allow it under *Settings → Actions → General → Access*.
 2. **Get a Claude token:** run `claude setup-token` and copy the token it prints.
-3. **Optional:** get an OpenRouter key from openrouter.ai for non-Claude models.
+3. **Optional:** get an OpenRouter key for non-Claude models.
 4. **Enable it on a repo:**
    ```bash
    export CLAUDE_CODE_OAUTH_TOKEN=...   # from step 2
    export OPENROUTER_API_KEY=...        # optional
-   ./scripts/install.sh owner/repo you/ai-pr-reviewer
+   ./scripts/install.sh owner/repo you/pr-reviewer
    ```
-   This opens a PR that adds `.github/workflows/ai-review.yml` and sets the repo secrets. Merge it, then comment `/review` on any PR.
+   This opens a PR that adds `.github/workflows/pr-review.yml` and sets the repo secrets. Merge it, then comment `/review` on any PR.
 
-   To do it by hand instead, copy [`examples/ai-review.yml`](examples/ai-review.yml), replace `__ACTION_REPO__`, and add the secrets with `gh secret set`.
+   To set it up by hand instead, copy [`examples/pr-review.yml`](examples/pr-review.yml), replace `__ACTION_REPO__`, and add the secrets with `gh secret set`.
 
 ## Per-repo config (optional)
 
-Add `.github/ai-review.json` to the repo's **default branch** ([example](examples/ai-review.json)):
+Add `.github/pr-review.json` on the repo's **default branch** ([full example](examples/pr-review.json)):
 
 ```json
 {
   "default_model": "sonnet",
   "models": { "deep": "opus", "gpt": "openai/gpt-5" },
-  "ignore": ["docs/**", "**/*.generated.ts"],
+  "ignore": ["docs/**"],
   "instructions": "House rules the reviewer should apply.",
-  "max_turns": 40
+  "guideline_files": ["CLAUDE.md", "AGENTS.md"],
+  "checks": {
+    "setup": ["npm ci"],
+    "commands": [
+      { "name": "lint", "run": "npm run lint" },
+      { "name": "tests", "run": "npm test" }
+    ],
+    "timeout_minutes": 10
+  }
 }
 ```
 
-The config is read from the base branch, so a PR can't change its own review rules. Lockfiles, build output, minified files and images are always skipped.
+- `checks`: `true` (the default) auto-detects commands, `false` turns checks off, and an object sets the exact commands.
+- `guideline_files`: which agent instruction files to load. `[]` turns this off.
+- Config and guideline files are read from the **base** branch, so a PR can't change its own review rules.
+- Lockfiles, build output, minified files and images are always skipped.
 
-## Try it locally (no posting)
+## Try it locally
 
 ```bash
-node src/main.mjs local owner/repo#123 --model haiku           # dry run, prints the review
+node src/main.mjs local owner/repo#123 --model haiku                 # dry run, prints the review
+node src/main.mjs local owner/repo#123 --model haiku --run-checks    # also runs tests/linters
 node src/main.mjs local https://github.com/o/r/pull/123 --model opus --post
 ```
 
-This uses your `gh` login and your local `claude` login.
+This uses your `gh` login and your local `claude` login. `--run-checks` runs the PR's code on your machine (in a temp clone, with secret-looking env vars removed), so use it only on PRs you trust.
 
 ## Security model
 
-- Only commenters who are `OWNER`, `MEMBER` or `COLLABORATOR` can trigger a review. Set this with `allowed_associations`.
-- PR code is never executed. Claude Code runs with read-only tools (`Read`, `Grep`, `Glob`) only.
-- `.claude/settings*.json` and `.mcp.json` from the PR are ignored (`--setting-sources user --strict-mcp-config`), so a PR cannot add hooks or MCP servers that would run with your token.
+- Only commenters who are `OWNER`, `MEMBER` or `COLLABORATOR` can trigger a review. Set this with `allowed_associations` on the gate action.
+- PR code runs **only** in the `checks` job. That job has no secrets and a read-only token, and the environment of the command step is scrubbed. Its output reaches the review job only as size-limited data.
+- In the review job, Claude Code has read-only tools only (`Read`, `Grep`, `Glob`). The PR's `.claude/settings*.json`, `.mcp.json` and auto-loaded `CLAUDE.md` are ignored (`--setting-sources user --strict-mcp-config`). The base-branch copies of the guideline files are passed in explicitly instead.
 - The GitHub token is not passed to the model process. Secret values are redacted from the review text before it is posted.
-- Checkout uses `persist-credentials: false`.
 - PR content is still untrusted input to the model. A malicious PR can try to sway the review itself, so read reviews of untrusted PRs with that in mind.
 
 ## Development

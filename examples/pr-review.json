@@ -8,5 +8,15 @@
   },
   "ignore": ["docs/**", "**/*.generated.ts"],
   "instructions": "This is a TypeScript service. Pay extra attention to input validation on HTTP handlers and to database transactions.",
+  "guideline_files": ["CLAUDE.md", "AGENTS.md"],
+  "checks": {
+    "setup": ["npm ci"],
+    "commands": [
+      { "name": "lint", "run": "npm run lint" },
+      { "name": "typecheck", "run": "npx tsc --noEmit" },
+      { "name": "tests", "run": "npm test" }
+    ],
+    "timeout_minutes": 10
+  },
   "max_turns": 40
 }
