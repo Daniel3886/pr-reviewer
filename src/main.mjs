@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Entry point.
 //   GitHub Actions (see action.yml, gate/action.yml, checks/action.yml):
-//     node src/main.mjs gate          decide whether to run, parse the command
+//     node src/main.mjs gate          decide what to do for this event (and handle pause/resume/help)
 //     node src/main.mjs checks-plan   decide which test/lint commands to run (has a read-only token)
 //     node src/main.mjs checks-run    run them on the PR head (no token, no secrets)
 //     node src/main.mjs review        run the model, post the review and the walkthrough
@@ -12,9 +12,9 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { parseCommand } from './command.mjs';
 import { loadConfig } from './config.mjs';
 import { parseChecksFile, planChecks, runChecks, scrubEnv } from './checks.mjs';
+import { decide, handleControl } from './gate.mjs';
 import { GitHub } from './github.mjs';
 import { runReview } from './review.mjs';
 
@@ -23,28 +23,32 @@ const ACTIONS_BOT = 'github-actions[bot]';
 // ---------- Actions: gate ----------
 
 async function gate() {
-  const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
-  const repo = process.env.GITHUB_REPOSITORY;
-  const allowed = (process.env.ALLOWED_ASSOCIATIONS || 'OWNER,MEMBER,COLLABORATOR').split(',').map((s) => s.trim().toUpperCase());
+  const env = process.env;
+  const event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
+  const repo = env.GITHUB_REPOSITORY;
+  const allowed = (env.ALLOWED_ASSOCIATIONS || 'OWNER,MEMBER,COLLABORATOR').split(',').map((s) => s.trim().toUpperCase());
+  const gh = new GitHub(env.GITHUB_TOKEN);
+  const botLogins = [ACTIONS_BOT];
 
-  const cmd = parseCommand(event.comment?.body, process.env.TRIGGER || '/review');
-  if (!event.issue?.pull_request || !cmd) {
-    console.log('Not a /review comment on a pull request; skipping.');
-    return setOutput('run', 'false');
+  const d = await decide({ eventName: env.GITHUB_EVENT_NAME, event, repo, gh, allowed, trigger: env.TRIGGER || '/review', botLogins });
+  if (d.action === 'none') {
+    console.log(`Nothing to do: ${d.reason}`);
+    return setOutput('action', 'none');
   }
-  const assoc = event.comment.author_association;
-  if (!allowed.includes(assoc)) {
-    console.log(`Commenter @${event.comment.user?.login} has association ${assoc}; only ${allowed.join(', ')} may trigger reviews.`);
-    return setOutput('run', 'false');
+  if (['pause', 'resume', 'help'].includes(d.action)) {
+    await handleControl({ action: d.action, gh, repo, number: d.pr, commentId: d.commentId, botLogins });
+    console.log(`Handled /review ${d.action}`);
+    return setOutput('action', 'none');
   }
 
-  const gh = new GitHub(process.env.GITHUB_TOKEN);
-  await gh.react(repo, event.comment.id, 'eyes');
-  setOutput('run', 'true');
-  setOutput('pr_number', String(event.issue.number));
-  setOutput('comment_id', String(event.comment.id));
-  setOutput('model', cmd.model || '');
-  setOutput('focus', cmd.focus || '');
+  if (d.commentId) await gh.react(repo, d.commentId, 'eyes');
+  console.log(`Action: ${d.action} on #${d.pr}${d.auto ? ' (automatic)' : ''}`);
+  setOutput('action', d.action);
+  setOutput('pr_number', String(d.pr));
+  setOutput('comment_id', d.commentId ? String(d.commentId) : '');
+  setOutput('model', d.model || '');
+  setOutput('focus', d.focus || '');
+  setOutput('full', d.full ? 'true' : 'false');
 }
 
 function setOutput(key, value) {
@@ -103,6 +107,7 @@ async function actionReview() {
       gh, repo, number,
       modelName: env.MODEL || null,
       focus: env.FOCUS || null,
+      full: env.FULL === 'true',
       repoDir: env.GITHUB_WORKSPACE,
       post: true,
       env: modelEnv(env),

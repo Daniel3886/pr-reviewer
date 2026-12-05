@@ -3,12 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { resolveModel } from './command.mjs';
 import { DEFAULT_IGNORE, loadConfig } from './config.mjs';
-import { filterDiff, parseDiff } from './diff.mjs';
+import { filterDiff, parseDiff, touchesAdded } from './diff.mjs';
 import { buildReview, redactSecrets, redactText } from './format.mjs';
 import { loadGuidelines } from './guidelines.mjs';
 import { runModel } from './model.mjs';
 import { REVIEW_SCHEMA, SYSTEM_PROMPT, buildUserPrompt } from './prompt.mjs';
-import { findWalkthrough, upsertWalkthrough, withStatus } from './state.mjs';
+import { embedState, findWalkthrough, upsertWalkthrough, withStatus } from './state.mjs';
 import { inProgressBody, renderWalkthrough } from './walkthrough.mjs';
 
 export async function loadPr(gh, repo, number) {
@@ -49,7 +49,7 @@ async function loadLinkedIssues(gh, repo, pr) {
   return out;
 }
 
-export async function runReview({ gh, repo, number, modelName, focus, repoDir, post, env, checks, botLogins, onStatus = () => {} }) {
+export async function runReview({ gh, repo, number, modelName, focus, full = false, repoDir, post, env, checks, botLogins, onStatus = () => {}, modelRunner = runModel }) {
   const { pr } = await loadPr(gh, repo, number);
   const config = await loadConfig(gh, repo, pr.baseSha);
   const resolved = resolveModel(modelName || config.default_model, config.models || {});
@@ -62,12 +62,42 @@ export async function runReview({ gh, repo, number, modelName, focus, repoDir, p
     wt = await upsertWalkthrough(gh, repo, number, wt, wt ? withStatus(wt.body, status) : inProgressBody({ sha: pr.headSha, model: resolved.label }));
   }
 
+  const finish = async (statusLine, nextState) => {
+    if (!post) return;
+    const body = withStatus(wt.body, statusLine);
+    await gh.updateComment(repo, wt.id, nextState ? embedState(body, nextState) : body);
+  };
+
   try {
+    const ignorePatterns = [...DEFAULT_IGNORE, ...(config.ignore || [])];
+
+    // Incremental: only the commits pushed since the last reviewed commit.
+    let range = null;
+    let inc = null;
+    if (state?.reviewedSha && !full) {
+      if (state.reviewedSha === pr.headSha) {
+        await finish(`> ✅ \`${pr.headSha.slice(0, 7)}\` was already reviewed. Comment \`/review full\` to review the whole PR again.`);
+        return { skipped: true, body: 'Already reviewed.' };
+      }
+      const cmp = config.auto_review.incremental ? await gh.compare(repo, state.reviewedSha, pr.headSha).catch(() => null) : null;
+      if (cmp?.status === 'ahead') {
+        inc = filterDiff(parseDiff(await gh.compareDiff(repo, state.reviewedSha, pr.headSha)), ignorePatterns);
+        range = { from: state.reviewedSha, commits: cmp.ahead_by };
+        if (!inc.kept.length) {
+          await finish(`> ✅ No reviewable changes in \`${state.reviewedSha.slice(0, 7)}..${pr.headSha.slice(0, 7)}\``, { ...state, reviewedSha: pr.headSha });
+          return { skipped: true, body: 'No reviewable changes since the last review.' };
+        }
+        onStatus(`Incremental review of ${range.commits} commit(s) since ${range.from.slice(0, 7)}`);
+      } else if (cmp) {
+        onStatus(`History was rewritten since ${state.reviewedSha.slice(0, 7)} (${cmp.status}); reviewing the whole PR`);
+      }
+    }
+
     const allFiles = parseDiff(await gh.getPullDiff(repo, number));
-    const { kept, ignored, text } = filterDiff(allFiles, [...DEFAULT_IGNORE, ...(config.ignore || [])]);
+    const { kept, ignored, text } = filterDiff(allFiles, ignorePatterns);
     if (!kept.length) {
       const body = '_Nothing to review: every changed file matches an ignore pattern._';
-      if (post) await gh.updateComment(repo, wt.id, withStatus(wt.body, `> ⏭️ Skipped \`${pr.headSha.slice(0, 7)}\``) + `\n\n${body}`);
+      await finish(`> ⏭️ Skipped \`${pr.headSha.slice(0, 7)}\`: every changed file matches an ignore pattern.`, { ...(state || {}), reviewedSha: pr.headSha });
       return { skipped: true, body };
     }
 
@@ -86,6 +116,7 @@ export async function runReview({ gh, repo, number, modelName, focus, repoDir, p
     const truncated = text.length > config.max_diff_chars;
     const diffText = truncated ? text.slice(0, config.max_diff_chars) : text;
     const common = { pr, focus, instructions: config.instructions, ignored, truncated, guidelines, checks, linkedIssues, labels };
+    const incremental = range ? { from: range.from, to: pr.headSha, commits: range.commits } : null;
 
     let prompt;
     let extraDir;
@@ -93,11 +124,16 @@ export async function runReview({ gh, repo, number, modelName, focus, repoDir, p
       extraDir = mkdtempSync(join(env.RUNNER_TEMP || tmpdir(), 'pr-review-'));
       const diffPath = join(extraDir, 'pr.diff');
       writeFileSync(diffPath, diffText);
-      prompt = buildUserPrompt({ ...common, diffPath });
+      if (incremental) {
+        incremental.diffPath = join(extraDir, 'incremental.diff');
+        writeFileSync(incremental.diffPath, inc.text.slice(0, config.max_diff_chars));
+      }
+      prompt = buildUserPrompt({ ...common, diffPath, incremental });
     } else {
-      prompt = buildUserPrompt({ ...common, diffText, fileContents: readChangedFiles(repoDir, kept, config.max_context_chars) });
+      if (incremental) incremental.diffText = inc.text.slice(0, config.max_diff_chars);
+      prompt = buildUserPrompt({ ...common, diffText, incremental, fileContents: readChangedFiles(repoDir, kept, config.max_context_chars) });
     }
-    const { output: review, usage } = await runModel({
+    const { output: review, usage } = await modelRunner({
       resolved, system: SYSTEM_PROMPT, prompt, schema: REVIEW_SCHEMA, repoDir, extraDir, maxTurns: config.max_turns, env,
     });
 
@@ -106,14 +142,21 @@ export async function runReview({ gh, repo, number, modelName, focus, repoDir, p
       review.walkthrough.suggested_labels = review.walkthrough.suggested_labels.filter((l) => labels.includes(l)).slice(0, 3);
     }
 
-    const built = buildReview({ findings: review.findings, files: kept, headSha: pr.headSha });
+    // Incremental runs only report on lines that changed since the last review.
+    let findings = review.findings || [];
+    if (inc) {
+      const before = findings.length;
+      findings = findings.filter((f) => touchesAdded(inc.kept, String(f.path).replace(/^\.?\/+/, ''), Number(f.line), f.start_line == null ? undefined : Number(f.start_line)));
+      if (findings.length < before) onStatus(`Dropped ${before - findings.length} finding(s) outside the new commits`);
+    }
+    const built = buildReview({ findings, files: kept, headSha: pr.headSha });
     const secrets = [env.CLAUDE_CODE_OAUTH_TOKEN, env.ANTHROPIC_API_KEY, env.OPENROUTER_API_KEY, gh.token];
     redactSecrets(built.request, secrets);
 
     const nextState = { ...(state || {}), reviewedSha: pr.headSha, runs: (state?.runs || 0) + 1, model: resolved.label };
     const walkthrough = redactText(renderWalkthrough({
       review, findings: built.findings, modelLabel: resolved.label, modelId: resolved.model, backend: resolved.backend,
-      usage, headSha: pr.headSha, checks, guidelines, ignored, options: config.walkthrough, state: nextState,
+      usage, headSha: pr.headSha, checks, guidelines, ignored, options: config.walkthrough, state: nextState, range,
     }), secrets);
 
     if (post) {

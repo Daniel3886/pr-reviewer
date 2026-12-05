@@ -21,6 +21,16 @@ export const DEFAULTS = {
   // true = auto-detect test/lint commands, false = off, or
   // { "setup": ["npm ci"], "commands": [{ "name": "tests", "run": "npm test" }], "timeout_minutes": 10 }
   checks: true,
+  // Automatic reviews on pull_request events (opened, reopened, ready_for_review, synchronize).
+  auto_review: {
+    enabled: true,
+    drafts: false,
+    // Review only the commits pushed since the last review.
+    incremental: true,
+    // Glob patterns; empty means every base branch.
+    base_branches: [],
+    ignore_authors: ['dependabot[bot]', 'renovate[bot]'],
+  },
   // Sections of the sticky walkthrough comment.
   walkthrough: {
     changed_files: true,
@@ -38,7 +48,9 @@ export async function loadConfig(gh, repo, ref) {
   if (!raw) return { ...DEFAULTS };
   try {
     const user = JSON.parse(raw);
-    return { ...DEFAULTS, ...user, walkthrough: { ...DEFAULTS.walkthrough, ...(user.walkthrough || {}) } };
+    return { ...DEFAULTS, ...user, walkthrough: { ...DEFAULTS.walkthrough, ...(user.walkthrough || {}) },
+      auto_review: { ...DEFAULTS.auto_review, ...(user.auto_review || {}) },
+    };
   } catch (e) {
     throw new Error(`Could not parse ${CONFIG_PATH}: ${e.message}`);
   }

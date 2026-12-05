@@ -15,11 +15,14 @@ export function inProgressBody({ sha, model }) {
   ].join('\n');
 }
 
-export function renderWalkthrough({ review, findings, modelLabel, modelId, backend, usage, headSha, checks, guidelines, ignored, options, state, statusText }) {
+export function renderWalkthrough({ review, findings, modelLabel, modelId, backend, usage, headSha, checks, guidelines, ignored, options, state, statusText, range }) {
   const w = review.walkthrough || {};
   const o = { changed_files: true, sequence_diagram: true, effort: true, linked_issues: true, suggested_labels: true, ...options };
   const lines = [WALKTHROUGH_MARKER, '## 🤖 PR Reviewer', ''];
-  lines.push(statusBlock(statusText || `> ✅ Reviewed \`${headSha.slice(0, 7)}\` with \`${modelLabel}\``), '');
+  const reviewed = range
+    ? `\`${range.from.slice(0, 7)}..${headSha.slice(0, 7)}\` (${range.commits} new commit${range.commits === 1 ? '' : 's'})`
+    : `\`${headSha.slice(0, 7)}\``;
+  lines.push(statusBlock(statusText || `> ✅ Reviewed ${reviewed} with \`${modelLabel}\``), '');
 
   lines.push('### Summary', '', review.summary.trim(), '');
 
@@ -78,13 +81,20 @@ export function renderWalkthrough({ review, findings, modelLabel, modelId, backe
   return embedState(lines.join('\n'), state);
 }
 
+export const COMMANDS = [
+  ['/review [model=<name>] [focus…]', 'review new commits since the last review (or the whole PR the first time)'],
+  ['/review full', 'review the whole PR again'],
+  ['/review pause', 'stop automatic reviews on this PR'],
+  ['/review resume', 'turn automatic reviews back on'],
+  ['/review help', 'show this list'],
+];
+
 export function commandsHelp() {
-  return [
-    '<details><summary>Commands</summary>',
-    '',
-    '- `/review [model=<name>] [focus…]`: review the PR',
-    '</details>',
-  ].join('\n');
+  return ['<details><summary>Commands</summary>', '', ...COMMANDS.map(([c, d]) => `- \`${c}\`: ${d}`), '</details>'].join('\n');
+}
+
+export function helpText() {
+  return ['## 🤖 PR Reviewer commands', '', '| Command | What it does |', '|---|---|', ...COMMANDS.map(([c, d]) => `| \`${c}\` | ${d} |`)].join('\n');
 }
 
 export function cleanMermaid(src) {

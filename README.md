@@ -1,15 +1,21 @@
 # pr-reviewer
 
-On-demand pull request review in the style of CodeRabbit. You pick the model every time.
+Pull request review in the style of CodeRabbit. You pick the model.
 
-Comment on any PR:
+**Automatic:** every non-draft PR is reviewed when it opens, when it is marked ready for review, and on every push. After the first review, only the new commits are reviewed.
+
+**On demand**, by commenting on the PR:
 
 ```
-/review                                   # default model from config (sonnet)
+/review                                   # review new commits now (default model from config)
 /review model=opus                        # Claude Opus, billed to your Claude subscription
 /review model=haiku                       # quick, cheap pass
 /review model=openai/gpt-5                # any OpenRouter model
 /review model=opus focus on the auth flow # extra instructions for this run
+/review full                              # review the whole PR again, not just new commits
+/review pause                             # stop automatic reviews on this PR
+/review resume                            # turn them back on
+/review help                              # list commands
 ```
 
 The bot reacts 👀 and posts two things:
@@ -25,6 +31,12 @@ The bot reacts 👀 and posts two things:
 2. **A review** with `Actionable comments posted: N`. Inline comments sit on the changed lines, each tagged with a category (Bug, Security, Performance, Tests, Lint, Guidelines, Docs, Maintainability). Where the fix is exact, the comment includes a one-click `suggestion`. Findings outside the diff are listed in the review body.
 
 The walkthrough also stores the bot's memory for the PR as a hidden state block. The bot only trusts a walkthrough it wrote itself, so pasting the marker into a comment does nothing.
+
+## Automatic and incremental reviews
+
+- **Triggers:** `pull_request` events `opened`, `reopened`, `ready_for_review` and `synchronize`.
+- **Skipped:** drafts (unless `auto_review.drafts` is true), PRs from forks (their workflows get no secrets, so a maintainer comments `/review`), authors in `auto_review.ignore_authors` (Dependabot and Renovate by default), titles containing `[skip review]`, and PRs paused with `/review pause`.
+- **Incremental:** the walkthrough remembers the last reviewed commit. Later runs send the model only the diff since that commit and keep only findings that touch lines added in it, so old findings are not repeated. The summary and walkthrough still cover the whole PR. After a force-push that rewrites history, the next run reviews the whole PR. `/review full` does that on demand.
 
 ## What the reviewer checks
 
@@ -80,6 +92,7 @@ Add `.github/pr-review.json` on the repo's **default branch** ([full example](ex
   "ignore": ["docs/**"],
   "instructions": "House rules the reviewer should apply.",
   "guideline_files": ["CLAUDE.md", "AGENTS.md"],
+  "auto_review": { "enabled": true, "drafts": false, "incremental": true, "base_branches": [], "ignore_authors": ["dependabot[bot]"] },
   "walkthrough": { "sequence_diagram": true, "effort": true, "linked_issues": true, "suggested_labels": true, "auto_apply_labels": false },
   "checks": {
     "setup": ["npm ci"],

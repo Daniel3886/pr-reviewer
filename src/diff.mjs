@@ -107,6 +107,15 @@ export function linesText(files, path, start, end) {
   return out.join('\n');
 }
 
+// True when the line range touches at least one line ADDED in this diff
+// (context lines around a change do not count as changed).
+export function touchesAdded(files, path, line, startLine) {
+  const f = files.find((x) => x.path === path && !x.deleted);
+  if (!f || !Number.isInteger(line)) return false;
+  for (let n = Number.isInteger(startLine) ? startLine : line; n <= line; n++) if (f.added.has(n)) return true;
+  return false;
+}
+
 export function canComment(files, path, line, startLine) {
   const f = files.find((x) => x.path === path && !x.deleted);
   if (!f || !Number.isInteger(line) || !f.lines.has(line)) return false;

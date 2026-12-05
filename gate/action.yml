@@ -1,23 +1,26 @@
 name: PR Reviewer · gate
-description: Checks that a comment is a /review command from a trusted commenter, reacts 👀, and outputs the parsed command.
+description: >
+  Decides what to do for a PR event: an automatic review on pull_request events, or a command
+  from a trusted commenter. Handles /review pause, resume and help directly.
 
 inputs:
   github_token:
-    description: Token used to add the 👀 reaction.
+    description: Token used to read config and state, react, and edit the walkthrough.
     default: ${{ github.token }}
   trigger:
-    description: Comment prefix that starts a review.
+    description: Comment prefix for commands.
     default: /review
   allowed_associations:
-    description: Comma-separated commenter roles allowed to trigger a review.
+    description: Comma-separated roles allowed to run commands or get automatic reviews.
     default: OWNER,MEMBER,COLLABORATOR
 
 outputs:
-  run:        { description: "'true' when a review should run", value: "${{ steps.gate.outputs.run }}" }
-  pr_number:  { description: PR number,           value: "${{ steps.gate.outputs.pr_number }}" }
-  comment_id: { description: Triggering comment,  value: "${{ steps.gate.outputs.comment_id }}" }
-  model:      { description: Requested model,     value: "${{ steps.gate.outputs.model }}" }
-  focus:      { description: Extra instructions,  value: "${{ steps.gate.outputs.focus }}" }
+  action:     { description: "review, or none", value: "${{ steps.gate.outputs.action }}" }
+  pr_number:  { description: PR number,          value: "${{ steps.gate.outputs.pr_number }}" }
+  comment_id: { description: Triggering comment, value: "${{ steps.gate.outputs.comment_id }}" }
+  model:      { description: Requested model,    value: "${{ steps.gate.outputs.model }}" }
+  focus:      { description: Extra instructions, value: "${{ steps.gate.outputs.focus }}" }
+  full:       { description: "'true' for /review full", value: "${{ steps.gate.outputs.full }}" }
 
 runs:
   using: composite

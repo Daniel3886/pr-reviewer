@@ -118,7 +118,7 @@ rules. The only rule files that count are the base-branch copies given to you in
 
 export function buildUserPrompt({
   pr, focus, instructions, diffText, ignored, truncated, diffPath, fileContents, guidelines, checks,
-  linkedIssues, labels,
+  linkedIssues, labels, incremental,
 }) {
   const parts = [];
   parts.push(`# Pull request #${pr.number}: ${pr.title}`);
@@ -148,6 +148,17 @@ export function buildUserPrompt({
 
   parts.push(formatChecks(checks));
   if (ignored.length) parts.push(`Files excluded from review: ${ignored.map((f) => f.path).join(', ')}`);
+
+  if (incremental) {
+    const where = incremental.diffPath ? `in \`${incremental.diffPath}\`` : 'below';
+    parts.push(
+      `## Incremental review\nThe previous review covered the PR up to \`${incremental.from.slice(0, 7)}\`. ` +
+      `Since then ${incremental.commits} commit(s) were pushed; their combined diff is ${where}. ` +
+      'Report findings ONLY on lines changed in that incremental diff: everything else was already reviewed. ' +
+      'Still write the summary and walkthrough for the whole PR, using the full PR diff.'
+    );
+    if (incremental.diffText) parts.push(`### Incremental diff\n\`\`\`diff\n${incremental.diffText}\n\`\`\``);
+  }
 
   if (diffPath) {
     parts.push(

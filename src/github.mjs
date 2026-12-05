@@ -68,6 +68,14 @@ export class GitHub {
     return this.request('GET', `/repos/${repo}/pulls/${number}`, { accept: 'application/vnd.github.v3.diff', raw: true });
   }
 
+  compare(repo, base, head) {
+    return this.request('GET', `/repos/${repo}/compare/${base}...${head}`);
+  }
+
+  compareDiff(repo, base, head) {
+    return this.request('GET', `/repos/${repo}/compare/${base}...${head}`, { accept: 'application/vnd.github.v3.diff', raw: true });
+  }
+
   getIssue(repo, number) {
     return this.request('GET', `/repos/${repo}/issues/${number}`);
   }
