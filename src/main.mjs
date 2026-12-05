@@ -1,27 +1,24 @@
 #!/usr/bin/env node
 // Entry point.
 //   GitHub Actions (see action.yml, gate/action.yml, checks/action.yml):
-//     node src/main.mjs gate          decide whether to run, parse the /review command
+//     node src/main.mjs gate          decide whether to run, parse the command
 //     node src/main.mjs checks-plan   decide which test/lint commands to run (has a read-only token)
 //     node src/main.mjs checks-run    run them on the PR head (no token, no secrets)
-//     node src/main.mjs review        run the model and post the review
+//     node src/main.mjs review        run the model, post the review and the walkthrough
 //   Local:
 //     node src/main.mjs local <owner/repo#N | PR URL> [--model X] [--focus "..."] [--run-checks] [--post] [--repo-dir DIR]
 
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { parseCommand, resolveModel } from './command.mjs';
-import { DEFAULT_IGNORE, loadConfig } from './config.mjs';
+import { parseCommand } from './command.mjs';
+import { loadConfig } from './config.mjs';
 import { parseChecksFile, planChecks, runChecks, scrubEnv } from './checks.mjs';
-import { filterDiff, parseDiff } from './diff.mjs';
-import { buildReview, redactSecrets } from './format.mjs';
 import { GitHub } from './github.mjs';
-import { loadGuidelines } from './guidelines.mjs';
-import { buildUserPrompt } from './prompt.mjs';
-import { reviewWithClaude } from './backends/claude.mjs';
-import { reviewWithOpenRouter } from './backends/openrouter.mjs';
+import { runReview } from './review.mjs';
+
+const ACTIONS_BOT = 'github-actions[bot]';
 
 // ---------- Actions: gate ----------
 
@@ -82,117 +79,16 @@ function writeJson(path, data) {
   writeFileSync(path, JSON.stringify(data, null, 2));
 }
 
-// ---------- shared review flow ----------
-
-async function runReview({ gh, repo, number, modelName, focus, repoDir, post, env, checks, onStatus = () => {} }) {
-  const prData = await gh.getPull(repo, number);
-  const pr = {
-    number,
-    title: prData.title,
-    body: prData.body || '',
-    author: prData.user?.login,
-    base: prData.base.ref,
-    head: prData.head.ref,
-    headSha: prData.head.sha,
-  };
-
-  const config = await loadConfig(gh, repo, prData.base.sha);
-  const resolved = resolveModel(modelName || config.default_model, config.models || {});
-  onStatus(`Reviewing ${repo}#${number} with ${resolved.model} (${resolved.backend})`);
-
-  const allFiles = parseDiff(await gh.getPullDiff(repo, number));
-  const { kept, ignored, text } = filterDiff(allFiles, [...DEFAULT_IGNORE, ...(config.ignore || [])]);
-  if (!kept.length) {
-    const body = `## 🤖 PR Reviewer\n\nNothing to review: every changed file matches an ignore pattern.`;
-    if (post) await gh.comment(repo, number, body);
-    return { body, skipped: true };
-  }
-
-  const guidelines = await loadGuidelines(gh, repo, prData.base.sha, allFiles.map((f) => f.path).filter(Boolean), {
-    names: config.guideline_files,
-    budget: config.max_guidelines_chars,
-  });
-  if (guidelines.length) onStatus(`Guidelines: ${guidelines.map((g) => g.path).join(', ')}`);
-  if (checks) onStatus(`Checks: ${checks.results.map((r) => `${r.name}=${r.skipped ? 'skipped' : r.exitCode}`).join(', ') || 'none found'}`);
-
-  const truncated = text.length > config.max_diff_chars;
-  const diffText = truncated ? text.slice(0, config.max_diff_chars) : text;
-  const common = { pr, focus, instructions: config.instructions, ignored, truncated, guidelines, checks };
-
-  let result;
-  if (resolved.backend === 'claude') {
-    ensureClaude(env);
-    const workDir = mkdtempSync(join(env.RUNNER_TEMP || tmpdir(), 'pr-review-'));
-    const diffPath = join(workDir, 'pr.diff');
-    writeFileSync(diffPath, diffText);
-    const prompt = buildUserPrompt({ ...common, diffPath });
-    result = await reviewWithClaude({ model: resolved.model, prompt, repoDir, extraDir: workDir, maxTurns: config.max_turns, env });
-  } else {
-    const fileContents = readChangedFiles(repoDir, kept, config.max_context_chars);
-    const prompt = buildUserPrompt({ ...common, diffText, fileContents });
-    result = await reviewWithOpenRouter({ model: resolved.model, prompt, apiKey: env.OPENROUTER_API_KEY });
-  }
-
-  const built = buildReview({
-    review: result.review,
-    files: kept,
-    modelLabel: resolved.label,
-    modelId: resolved.model,
-    backend: resolved.backend,
-    usage: result.usage,
-    headSha: pr.headSha,
-    ignored,
-    checks,
-    guidelines,
-  });
-
-  // Defence in depth: never post a secret even if a prompt-injected model echoes one.
-  redactSecrets(built.request, [env.CLAUDE_CODE_OAUTH_TOKEN, env.ANTHROPIC_API_KEY, env.OPENROUTER_API_KEY, gh.token]);
-
-  if (post) {
-    try {
-      await gh.createReview(repo, number, built.request);
-    } catch (e) {
-      // If GitHub rejects an inline position, fall back to a single summary comment.
-      if (e.status !== 422) throw e;
-      const extra = built.request.comments.map((c) => `- \`${c.path}:${c.line}\`\n\n${c.body}`).join('\n\n');
-      await gh.createReview(repo, number, { ...built.request, comments: [], body: `${built.request.body}\n\n${extra}` });
-    }
-  }
-  return { ...built, review: result.review, resolved };
-}
-
-function readChangedFiles(repoDir, files, budget) {
-  const out = [];
-  let used = 0;
-  for (const f of files) {
-    if (f.deleted || !f.path) continue;
-    const p = join(repoDir, f.path);
-    if (!existsSync(p) || statSync(p).size > 100_000) continue;
-    const content = readFileSync(p, 'utf8');
-    if (content.includes('\u0000') || used + content.length > budget) continue;
-    used += content.length;
-    out.push({ path: f.path, content });
-  }
-  return out;
-}
-
-function ensureClaude(env) {
-  try {
-    execFileSync('claude', ['--version'], { stdio: 'ignore' });
-  } catch {
-    const version = env.CLAUDE_CODE_VERSION || 'latest';
-    console.log(`Installing Claude Code (${version})…`);
-    execFileSync('npm', ['install', '-g', `@anthropic-ai/claude-code@${version}`], { stdio: 'inherit' });
-  }
-  if (!env.CLAUDE_CODE_OAUTH_TOKEN && !env.ANTHROPIC_API_KEY && env.GITHUB_ACTIONS) {
-    throw new Error('Claude models need the CLAUDE_CODE_OAUTH_TOKEN secret (run `claude setup-token`) or ANTHROPIC_API_KEY.');
-  }
-}
-
 function readChecks(path) {
   if (!path || !existsSync(path)) return null;
   return parseChecksFile(readFileSync(path, 'utf8'));
+}
+
+// The token is only for this process; model backends get an env without it.
+function modelEnv(env) {
+  const out = { ...env };
+  delete out.GITHUB_TOKEN;
+  return out;
 }
 
 // ---------- Actions: review ----------
@@ -202,9 +98,6 @@ async function actionReview() {
   const repo = env.GITHUB_REPOSITORY;
   const number = Number(env.PR_NUMBER);
   const gh = new GitHub(env.GITHUB_TOKEN);
-  // The GitHub token is only for this process; it is not passed to model backends.
-  const modelEnv = { ...env };
-  delete modelEnv.GITHUB_TOKEN;
   try {
     const r = await runReview({
       gh, repo, number,
@@ -212,11 +105,12 @@ async function actionReview() {
       focus: env.FOCUS || null,
       repoDir: env.GITHUB_WORKSPACE,
       post: true,
-      env: modelEnv,
+      env: modelEnv(env),
       checks: readChecks(env.CHECKS_PATH),
+      botLogins: [ACTIONS_BOT],
       onStatus: console.log,
     });
-    if (!r.skipped) console.log(`Posted review: ${r.inlineCount} inline, ${r.outsideCount} in summary.`);
+    if (!r.skipped) console.log(`Posted review: ${r.inlineCount} inline, ${r.outsideCount} outside the diff.`);
     if (env.COMMENT_ID) await gh.react(repo, env.COMMENT_ID, 'rocket');
   } catch (e) {
     console.error(e);
@@ -260,11 +154,14 @@ async function local(argv) {
     checks = await runChecks(plan, repoDir, { env: scrubEnv(process.env), log: (s) => console.error(`  ${s}`) });
   }
 
-  const env = { ...process.env };
-  delete env.GITHUB_TOKEN;
   const post = argv.includes('--post');
-  const r = await runReview({ gh, repo, number: Number(num), modelName: opt('model'), focus: opt('focus'), repoDir, post, env, checks, onStatus: (s) => console.error(s) });
+  const r = await runReview({
+    gh, repo, number: Number(num), modelName: opt('model'), focus: opt('focus'), repoDir, post,
+    env: modelEnv(process.env), checks, botLogins: [await gh.whoami()], onStatus: (s) => console.error(s),
+  });
   if (r.skipped) return console.log(r.body);
+  console.log(r.walkthrough.replace(/\n\n<!-- pr-reviewer-state:[^>]+-->$/, ''));
+  console.log('\n==================== review ====================');
   console.log(r.request.body);
   for (const c of r.request.comments) console.log(`\n--- ${c.path}:${c.start_line ? `${c.start_line}-` : ''}${c.line}\n${c.body}`);
   console.error(post ? '\nPosted to the PR.' : '\n(dry run: pass --post to publish this review)');

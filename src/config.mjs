@@ -21,6 +21,15 @@ export const DEFAULTS = {
   // true = auto-detect test/lint commands, false = off, or
   // { "setup": ["npm ci"], "commands": [{ "name": "tests", "run": "npm test" }], "timeout_minutes": 10 }
   checks: true,
+  // Sections of the sticky walkthrough comment.
+  walkthrough: {
+    changed_files: true,
+    sequence_diagram: true,
+    effort: true,
+    linked_issues: true,
+    suggested_labels: true,
+    auto_apply_labels: false,
+  },
 };
 
 // Config always comes from the BASE branch, so a PR cannot change its own review rules.
@@ -28,7 +37,8 @@ export async function loadConfig(gh, repo, ref) {
   const raw = await gh.getFileAtRef(repo, CONFIG_PATH, ref);
   if (!raw) return { ...DEFAULTS };
   try {
-    return { ...DEFAULTS, ...JSON.parse(raw) };
+    const user = JSON.parse(raw);
+    return { ...DEFAULTS, ...user, walkthrough: { ...DEFAULTS.walkthrough, ...(user.walkthrough || {}) } };
   } catch (e) {
     throw new Error(`Could not parse ${CONFIG_PATH}: ${e.message}`);
   }

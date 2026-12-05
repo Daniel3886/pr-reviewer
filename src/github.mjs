@@ -1,4 +1,4 @@
-// Minimal GitHub REST client (no dependencies).
+// Minimal GitHub REST + GraphQL client (no dependencies).
 
 export class GitHub {
   constructor(token, apiUrl = 'https://api.github.com') {
@@ -30,12 +30,54 @@ export class GitHub {
     return res.json();
   }
 
+  async paginate(path, maxPages = 20) {
+    const out = [];
+    const sep = path.includes('?') ? '&' : '?';
+    for (let page = 1; page <= maxPages; page++) {
+      const items = await this.request('GET', `${path}${sep}per_page=100&page=${page}`);
+      out.push(...items);
+      if (items.length < 100) break;
+    }
+    return out;
+  }
+
+  async graphql(query, variables = {}) {
+    const data = await this.request('POST', '/graphql', { body: { query, variables } });
+    if (data.errors?.length) {
+      const err = new Error(`GitHub GraphQL error: ${data.errors.map((e) => e.message).join('; ')}`);
+      err.errors = data.errors;
+      throw err;
+    }
+    return data.data;
+  }
+
+  // The login this token posts as. Installation tokens (GITHUB_TOKEN) cannot call /user.
+  async whoami() {
+    try {
+      return (await this.request('GET', '/user')).login;
+    } catch {
+      return 'github-actions[bot]';
+    }
+  }
+
   getPull(repo, number) {
     return this.request('GET', `/repos/${repo}/pulls/${number}`);
   }
 
   getPullDiff(repo, number) {
     return this.request('GET', `/repos/${repo}/pulls/${number}`, { accept: 'application/vnd.github.v3.diff', raw: true });
+  }
+
+  getIssue(repo, number) {
+    return this.request('GET', `/repos/${repo}/issues/${number}`);
+  }
+
+  listLabels(repo) {
+    return this.paginate(`/repos/${repo}/labels`, 3);
+  }
+
+  addLabels(repo, number, labels) {
+    return this.request('POST', `/repos/${repo}/issues/${number}/labels`, { body: { labels } });
   }
 
   async getFileAtRef(repo, path, ref) {
@@ -60,6 +102,14 @@ export class GitHub {
 
   comment(repo, number, body) {
     return this.request('POST', `/repos/${repo}/issues/${number}/comments`, { body: { body } });
+  }
+
+  listIssueComments(repo, number) {
+    return this.paginate(`/repos/${repo}/issues/${number}/comments`);
+  }
+
+  updateComment(repo, commentId, body) {
+    return this.request('PATCH', `/repos/${repo}/issues/comments/${commentId}`, { body: { body } });
   }
 
   createReview(repo, number, review) {

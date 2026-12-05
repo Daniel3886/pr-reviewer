@@ -12,11 +12,19 @@ Comment on any PR:
 /review model=opus focus on the auth flow # extra instructions for this run
 ```
 
-The bot reacts 👀, then posts one GitHub review with:
-- a summary, severity counts, and a **Tests** assessment
-- a **Checks** table: the repo's tests, linters and type checks, run on the PR head
-- inline comments on changed lines, each tagged with a category (Bug, Security, Performance, Tests, Lint, Guidelines, Docs, Maintainability) and a one-click `suggestion` where the fix is exact
-- findings that fall outside the diff, listed in the summary
+The bot reacts 👀 and posts two things:
+
+1. **A walkthrough comment**, pinned to the top of the PR conversation. It is edited in place on every run rather than posted again. It shows:
+   - a status line ("⏳ in progress", then "✅ Reviewed `abc1234`")
+   - a summary and a **Changes** table that groups the files into cohorts
+   - a Mermaid **sequence diagram** of the main runtime flow, when there is one
+   - an **estimated review effort** score from 1 to 5
+   - whether each **linked issue** (`#123` in the description) is addressed
+   - a **Tests** assessment and the **Checks** table (tests, linters, type checks)
+   - suggested labels, picked from the repo's existing labels
+2. **A review** with `Actionable comments posted: N`. Inline comments sit on the changed lines, each tagged with a category (Bug, Security, Performance, Tests, Lint, Guidelines, Docs, Maintainability). Where the fix is exact, the comment includes a one-click `suggestion`. Findings outside the diff are listed in the review body.
+
+The walkthrough also stores the bot's memory for the PR as a hidden state block. The bot only trusts a walkthrough it wrote itself, so pasting the marker into a comment does nothing.
 
 ## What the reviewer checks
 
@@ -72,6 +80,7 @@ Add `.github/pr-review.json` on the repo's **default branch** ([full example](ex
   "ignore": ["docs/**"],
   "instructions": "House rules the reviewer should apply.",
   "guideline_files": ["CLAUDE.md", "AGENTS.md"],
+  "walkthrough": { "sequence_diagram": true, "effort": true, "linked_issues": true, "suggested_labels": true, "auto_apply_labels": false },
   "checks": {
     "setup": ["npm ci"],
     "commands": [

@@ -1,0 +1,159 @@
+import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { resolveModel } from './command.mjs';
+import { DEFAULT_IGNORE, loadConfig } from './config.mjs';
+import { filterDiff, parseDiff } from './diff.mjs';
+import { buildReview, redactSecrets, redactText } from './format.mjs';
+import { loadGuidelines } from './guidelines.mjs';
+import { runModel } from './model.mjs';
+import { REVIEW_SCHEMA, SYSTEM_PROMPT, buildUserPrompt } from './prompt.mjs';
+import { findWalkthrough, upsertWalkthrough, withStatus } from './state.mjs';
+import { inProgressBody, renderWalkthrough } from './walkthrough.mjs';
+
+export async function loadPr(gh, repo, number) {
+  const prData = await gh.getPull(repo, number);
+  return {
+    data: prData,
+    pr: {
+      number,
+      title: prData.title,
+      body: prData.body || '',
+      author: prData.user?.login,
+      base: prData.base.ref,
+      baseSha: prData.base.sha,
+      head: prData.head.ref,
+      headSha: prData.head.sha,
+      headRepo: prData.head.repo?.full_name,
+      draft: !!prData.draft,
+    },
+  };
+}
+
+export function linkedIssueNumbers(body, repo, self) {
+  const nums = new Set();
+  const text = body || '';
+  for (const m of text.matchAll(/(?:^|[^\w/&])#(\d{1,7})\b/g)) nums.add(Number(m[1]));
+  const repoRe = new RegExp(`github\\.com/${repo.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}/issues/(\\d+)`, 'g');
+  for (const m of text.matchAll(repoRe)) nums.add(Number(m[1]));
+  nums.delete(self);
+  return [...nums].slice(0, 5);
+}
+
+async function loadLinkedIssues(gh, repo, pr) {
+  const out = [];
+  for (const n of linkedIssueNumbers(pr.body, repo, pr.number)) {
+    const issue = await gh.getIssue(repo, n).catch(() => null);
+    if (issue && !issue.pull_request) out.push({ number: n, title: issue.title, body: issue.body, state: issue.state });
+  }
+  return out;
+}
+
+export async function runReview({ gh, repo, number, modelName, focus, repoDir, post, env, checks, botLogins, onStatus = () => {} }) {
+  const { pr } = await loadPr(gh, repo, number);
+  const config = await loadConfig(gh, repo, pr.baseSha);
+  const resolved = resolveModel(modelName || config.default_model, config.models || {});
+  onStatus(`Reviewing ${repo}#${number} at ${pr.headSha.slice(0, 7)} with ${resolved.model} (${resolved.backend})`);
+
+  // Post (or flip) the sticky walkthrough to "in progress" right away.
+  let { comment: wt, state } = post ? await findWalkthrough(gh, repo, number, botLogins) : { comment: null, state: null };
+  if (post) {
+    const status = `> ⏳ **Review in progress** for \`${pr.headSha.slice(0, 7)}\` with \`${resolved.label}\`…`;
+    wt = await upsertWalkthrough(gh, repo, number, wt, wt ? withStatus(wt.body, status) : inProgressBody({ sha: pr.headSha, model: resolved.label }));
+  }
+
+  try {
+    const allFiles = parseDiff(await gh.getPullDiff(repo, number));
+    const { kept, ignored, text } = filterDiff(allFiles, [...DEFAULT_IGNORE, ...(config.ignore || [])]);
+    if (!kept.length) {
+      const body = '_Nothing to review: every changed file matches an ignore pattern._';
+      if (post) await gh.updateComment(repo, wt.id, withStatus(wt.body, `> ⏭️ Skipped \`${pr.headSha.slice(0, 7)}\``) + `\n\n${body}`);
+      return { skipped: true, body };
+    }
+
+    const [guidelines, linkedIssues, labels] = await Promise.all([
+      loadGuidelines(gh, repo, pr.baseSha, allFiles.map((f) => f.path).filter(Boolean), {
+        names: config.guideline_files,
+        budget: config.max_guidelines_chars,
+      }),
+      config.walkthrough?.linked_issues === false ? [] : loadLinkedIssues(gh, repo, pr),
+      gh.listLabels(repo).then((ls) => ls.map((l) => l.name)).catch(() => []),
+    ]);
+    if (guidelines.length) onStatus(`Guidelines: ${guidelines.map((g) => g.path).join(', ')}`);
+    if (linkedIssues.length) onStatus(`Linked issues: ${linkedIssues.map((i) => `#${i.number}`).join(', ')}`);
+    if (checks) onStatus(`Checks: ${checks.results.map((r) => `${r.name}=${r.skipped ? 'skipped' : r.exitCode}`).join(', ') || 'none found'}`);
+
+    const truncated = text.length > config.max_diff_chars;
+    const diffText = truncated ? text.slice(0, config.max_diff_chars) : text;
+    const common = { pr, focus, instructions: config.instructions, ignored, truncated, guidelines, checks, linkedIssues, labels };
+
+    let prompt;
+    let extraDir;
+    if (resolved.backend === 'claude') {
+      extraDir = mkdtempSync(join(env.RUNNER_TEMP || tmpdir(), 'pr-review-'));
+      const diffPath = join(extraDir, 'pr.diff');
+      writeFileSync(diffPath, diffText);
+      prompt = buildUserPrompt({ ...common, diffPath });
+    } else {
+      prompt = buildUserPrompt({ ...common, diffText, fileContents: readChangedFiles(repoDir, kept, config.max_context_chars) });
+    }
+    const { output: review, usage } = await runModel({
+      resolved, system: SYSTEM_PROMPT, prompt, schema: REVIEW_SCHEMA, repoDir, extraDir, maxTurns: config.max_turns, env,
+    });
+
+    // Only keep labels that exist in the repo.
+    if (review.walkthrough?.suggested_labels) {
+      review.walkthrough.suggested_labels = review.walkthrough.suggested_labels.filter((l) => labels.includes(l)).slice(0, 3);
+    }
+
+    const built = buildReview({ findings: review.findings, files: kept, headSha: pr.headSha });
+    const secrets = [env.CLAUDE_CODE_OAUTH_TOKEN, env.ANTHROPIC_API_KEY, env.OPENROUTER_API_KEY, gh.token];
+    redactSecrets(built.request, secrets);
+
+    const nextState = { ...(state || {}), reviewedSha: pr.headSha, runs: (state?.runs || 0) + 1, model: resolved.label };
+    const walkthrough = redactText(renderWalkthrough({
+      review, findings: built.findings, modelLabel: resolved.label, modelId: resolved.model, backend: resolved.backend,
+      usage, headSha: pr.headSha, checks, guidelines, ignored, options: config.walkthrough, state: nextState,
+    }), secrets);
+
+    if (post) {
+      if (built.findings.length) await postReview(gh, repo, number, built.request);
+      await gh.updateComment(repo, wt.id, walkthrough);
+      if (config.walkthrough?.auto_apply_labels && review.walkthrough?.suggested_labels?.length) {
+        await gh.addLabels(repo, number, review.walkthrough.suggested_labels).catch(() => {});
+      }
+    }
+    return { ...built, review, resolved, walkthrough, usage };
+  } catch (e) {
+    if (post && wt) {
+      await gh.updateComment(repo, wt.id, withStatus(wt.body, `> ❌ Review of \`${pr.headSha.slice(0, 7)}\` failed: ${String(e.message).split('\n')[0].slice(0, 200)}`)).catch(() => {});
+    }
+    throw e;
+  }
+}
+
+export async function postReview(gh, repo, number, request) {
+  try {
+    return await gh.createReview(repo, number, request);
+  } catch (e) {
+    // If GitHub rejects an inline position, fall back to a single summary review.
+    if (e.status !== 422) throw e;
+    const extra = request.comments.map((c) => `- \`${c.path}:${c.line}\`\n\n${c.body}`).join('\n\n');
+    return gh.createReview(repo, number, { ...request, comments: [], body: `${request.body}\n\n${extra}` });
+  }
+}
+
+function readChangedFiles(repoDir, files, budget) {
+  const out = [];
+  let used = 0;
+  for (const f of files) {
+    if (f.deleted || !f.path) continue;
+    const p = join(repoDir, f.path);
+    if (!existsSync(p) || statSync(p).size > 100_000) continue;
+    const content = readFileSync(p, 'utf8');
+    if (content.includes('\u0000') || used + content.length > budget) continue;
+    used += content.length;
+    out.push({ path: f.path, content });
+  }
+  return out;
+}

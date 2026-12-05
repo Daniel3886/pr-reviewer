@@ -81,22 +81,21 @@ test('ignore globs', () => {
 test('buildReview splits inline vs outside findings', () => {
   const files = parseDiff(DIFF);
   const built = buildReview({
-    review: {
-      summary: 'Changes b.',
-      findings: [
-        { path: 'src/app.js', line: 2, severity: 'major', category: 'tests', title: 'b changed', body: 'Why 3?', suggestion: 'const b = 2;' },
-        { path: 'src/app.js', line: 50, severity: 'critical', title: 'far away', body: 'Elsewhere.' },
-        { path: './src/app.js', line: 3, start_line: 2, severity: 'weird', title: 'range', body: 'r' },
-      ],
-    },
-    files, modelLabel: 'opus', modelId: 'claude-opus-5-5', backend: 'claude', usage: { turns: 3, costUsd: 0.1 }, headSha: 'abcdef1234',
+    findings: [
+      { path: 'src/app.js', line: 2, severity: 'major', category: 'tests', title: 'b changed', body: 'Why 3?', suggestion: 'const b = 2;' },
+      { path: 'src/app.js', line: 50, severity: 'critical', title: 'far away', body: 'Elsewhere.' },
+      { path: './src/app.js', line: 3, start_line: 2, severity: 'weird', title: 'range', body: 'r' },
+    ],
+    files, headSha: 'abcdef1234',
   });
   assert.equal(built.inlineCount, 2);
   assert.equal(built.outsideCount, 1);
   assert.equal(built.request.comments[1].start_line, 2);
   assert.match(built.request.comments[0].body, /```suggestion\nconst b = 2;\n```/);
+  assert.match(built.request.comments[0].body, /MAJOR · Tests: b changed/);
+  assert.match(built.request.body, /Actionable comments posted: 2/);
   assert.match(built.request.body, /far away/);
-  assert.match(built.request.body, /🔴 1 critical/);
+  assert.equal(built.findings[0].severity, 'critical');
 });
 
 test('extractJson', () => {
@@ -115,11 +114,11 @@ test('redactSecrets', () => {
 test('no-op suggestions are dropped', () => {
   const files = parseDiff(DIFF);
   const built = buildReview({
-    review: { summary: 's', findings: [
+    findings: [
       { path: 'src/app.js', line: 2, severity: 'minor', category: 'bug', title: 'same', body: 'b', suggestion: 'const b = 3;' },
       { path: 'src/app.js', line: 3, severity: 'minor', category: 'bug', title: 'diff', body: 'b', suggestion: 'const c = 5;' },
-    ] },
-    files, modelLabel: 'x', modelId: 'x', backend: 'claude', headSha: 'abcdef1',
+    ],
+    files, headSha: 'abcdef1',
   });
   assert.doesNotMatch(built.request.comments[0].body, /suggestion/);
   assert.match(built.request.comments[1].body, /```suggestion\nconst c = 5;/);

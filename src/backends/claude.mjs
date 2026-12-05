@@ -1,26 +1,27 @@
 import { spawn } from 'node:child_process';
-import { REVIEW_SCHEMA, SYSTEM_PROMPT } from '../prompt.mjs';
 
-// Runs Claude Code headless inside the checked-out PR.
+// Runs Claude Code headless.
 // Auth: CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`, uses your Pro/Max plan)
 // or ANTHROPIC_API_KEY. The GitHub token is never passed to this process.
-export async function reviewWithClaude({ model, prompt, repoDir, extraDir, maxTurns = 40, claudeBin = 'claude', env = process.env }) {
+// write=false: Read/Grep/Glob only. write=true adds Edit/Write (used by /fix); never Bash.
+export async function runClaude({ model, system, prompt, schema, repoDir, extraDir, maxTurns = 40, env = process.env, write = false, claudeBin = 'claude' }) {
+  const tools = write ? 'Read,Grep,Glob,Edit,Write' : 'Read,Grep,Glob';
   const args = [
     '-p',
     '--model', model,
     '--output-format', 'json',
-    '--json-schema', JSON.stringify(REVIEW_SCHEMA),
+    '--json-schema', JSON.stringify(schema),
     '--max-turns', String(maxTurns),
-    '--append-system-prompt', SYSTEM_PROMPT,
-    // Read-only tools: the reviewer can explore the repo but not run or change anything.
-    '--tools', 'Read,Grep,Glob',
-    '--allowedTools', 'Read,Grep,Glob',
+    '--append-system-prompt', system,
+    '--tools', tools,
+    '--allowedTools', tools,
     // Ignore .claude/settings*.json and .mcp.json from the PR so a PR cannot
     // register hooks or MCP servers that would run with your token.
     '--setting-sources', 'user',
     '--strict-mcp-config',
     '--no-session-persistence',
   ];
+  if (write) args.push('--permission-mode', 'acceptEdits');
   if (extraDir) args.push('--add-dir', extraDir);
 
   const childEnv = {};
@@ -37,17 +38,13 @@ export async function reviewWithClaude({ model, prompt, repoDir, extraDir, maxTu
   }
   if (result.is_error || !result.structured_output) {
     throw new Error(
-      `Claude Code did not return a review (subtype: ${result.subtype}, reason: ${result.terminal_reason}).\n` +
+      `Claude Code did not return a result (subtype: ${result.subtype}, reason: ${result.terminal_reason}).\n` +
       tail(String(result.result ?? stderr))
     );
   }
   return {
-    review: result.structured_output,
-    usage: {
-      turns: result.num_turns,
-      costUsd: result.total_cost_usd,
-      durationMs: result.duration_ms,
-    },
+    output: result.structured_output,
+    usage: { turns: result.num_turns, costUsd: result.total_cost_usd, durationMs: result.duration_ms },
   };
 }
 
