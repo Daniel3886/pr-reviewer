@@ -1,27 +1,61 @@
-// Parses a PR comment like:
-//   /review
-//   /review model=opus
-//   /review model=openai/gpt-5 focus on the auth changes
-// Returns null when the comment is not a review command.
+// Parses PR comment commands.
+//   /review                         review (incremental when a previous review exists)
+//   /review full                    review the whole PR again
+//   /review model=opus check auth   pick a model, add focus text
+//   /review pause | resume | help   control automatic reviews
+//   /review resolve                 resolve all of the bot's open threads
+// Returns null when the comment is not a command.
 
-const COMMAND_RE = /^\s*\/review(?:\s+|$)(.*)$/m;
+const SUBCOMMANDS = new Set(['pause', 'resume', 'help', 'resolve']);
 
 export function parseCommand(body, trigger = '/review') {
   if (typeof body !== 'string') return null;
-  const re = trigger === '/review'
-    ? COMMAND_RE
-    : new RegExp(`^\\s*${escapeRe(trigger)}(?:\\s+|$)(.*)$`, 'm');
+  const re = new RegExp(`^\\s*${escapeRe(trigger)}(?:[ \\t]+|$)(.*)$`, 'm');
   const m = body.match(re);
   if (!m) return null;
 
-  let rest = (m[1] || '').trim();
-  let model = null;
-  const modelMatch = rest.match(/^model=(\S+)\s*/);
-  if (modelMatch) {
-    model = modelMatch[1];
-    rest = rest.slice(modelMatch[0].length);
+  const tokens = (m[1] || '').trim().split(/\s+/).filter(Boolean);
+  if (tokens.length && SUBCOMMANDS.has(tokens[0].toLowerCase())) {
+    return { command: tokens[0].toLowerCase(), model: null, full: false, focus: null };
   }
-  return { model, focus: rest.trim() || null };
+  let model = null;
+  let full = false;
+  while (tokens.length) {
+    const t = tokens[0];
+    if (/^model=\S+$/.test(t)) model = t.slice(6);
+    else if (t.toLowerCase() === 'full') full = true;
+    else break;
+    tokens.shift();
+  }
+  return { command: 'review', model, full, focus: tokens.join(' ') || null };
+}
+
+// /fix [model=<name>] [finding ids…]
+export function parseFix(body) {
+  if (typeof body !== 'string') return null;
+  const m = body.match(/^\s*\/fix(?:[ \t]+|$)(.*)$/m);
+  if (!m) return null;
+  const model = m[1].match(/\bmodel=(\S+)/)?.[1] || null;
+  return { model, ids: [...m[1].matchAll(/\bf[0-9a-f]{8}\b/g)].map((x) => x[0]) };
+}
+
+// /learn <rule>
+export function parseLearn(body) {
+  if (typeof body !== 'string') return null;
+  const m = body.match(/^\s*\/learn(?:[ \t]+|$)([\s\S]*)$/m);
+  return m ? { rule: m[1].trim() } : null;
+}
+
+// /ask [model=<name>] <question>
+export function parseAsk(body) {
+  if (typeof body !== 'string') return null;
+  const m = body.match(/^\s*\/ask(?:[ \t]+|$)([\s\S]*)$/m);
+  if (!m) return null;
+  let text = m[1].trim();
+  let model = null;
+  const mm = text.match(/^model=(\S+)\s*/);
+  if (mm) { model = mm[1]; text = text.slice(mm[0].length); }
+  return { model, question: text.trim() };
 }
 
 const CLAUDE_ALIASES = {
@@ -49,18 +83,10 @@ export function resolveModel(name, aliases = {}) {
     const m = current.slice('claude:'.length);
     return { backend: 'claude', model: CLAUDE_ALIASES[m] || m, label: name };
   }
-  if (CLAUDE_ALIASES[lower]) {
-    return { backend: 'claude', model: CLAUDE_ALIASES[lower], label: name };
-  }
-  if (lower.startsWith('claude-')) {
-    return { backend: 'claude', model: current, label: name };
-  }
-  if (lower.startsWith('openrouter:')) {
-    return { backend: 'openrouter', model: current.slice('openrouter:'.length), label: name };
-  }
-  if (/^[\w.-]+\/[\w.:-]+$/.test(current)) {
-    return { backend: 'openrouter', model: current, label: name };
-  }
+  if (CLAUDE_ALIASES[lower]) return { backend: 'claude', model: CLAUDE_ALIASES[lower], label: name };
+  if (lower.startsWith('claude-')) return { backend: 'claude', model: current, label: name };
+  if (lower.startsWith('openrouter:')) return { backend: 'openrouter', model: current.slice('openrouter:'.length), label: name };
+  if (/^[\w.-]+\/[\w.:-]+$/.test(current)) return { backend: 'openrouter', model: current, label: name };
   const known = [...Object.keys(CLAUDE_ALIASES), ...Object.keys(aliases)].join(', ');
   throw new Error(
     `Unknown model \`${name}\`. Use one of: ${known}, a claude-* model id, ` +

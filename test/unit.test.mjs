@@ -35,10 +35,15 @@ deleted file mode 100644
 `;
 
 test('parseCommand', () => {
-  assert.deepEqual(parseCommand('/review'), { model: null, focus: null });
-  assert.deepEqual(parseCommand('/review model=opus'), { model: 'opus', focus: null });
-  assert.deepEqual(parseCommand('/review model=openai/gpt-5 check auth\nthanks'), { model: 'openai/gpt-5', focus: 'check auth' });
-  assert.deepEqual(parseCommand('/review look at perf'), { model: null, focus: 'look at perf' });
+  const r = (model, full, focus) => ({ command: 'review', model, full, focus });
+  assert.deepEqual(parseCommand('/review'), r(null, false, null));
+  assert.deepEqual(parseCommand('/review model=opus'), r('opus', false, null));
+  assert.deepEqual(parseCommand('/review model=openai/gpt-5 check auth\nthanks'), r('openai/gpt-5', false, 'check auth'));
+  assert.deepEqual(parseCommand('/review full model=haiku look at perf'), r('haiku', true, 'look at perf'));
+  assert.deepEqual(parseCommand('/review look at perf'), r(null, false, 'look at perf'));
+  assert.equal(parseCommand('/review pause').command, 'pause');
+  assert.equal(parseCommand('/review Resume please').command, 'resume');
+  assert.equal(parseCommand('/review help').command, 'help');
   assert.equal(parseCommand('please /review'), null);
   assert.equal(parseCommand('/reviewer'), null);
 });

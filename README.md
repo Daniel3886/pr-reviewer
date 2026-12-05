@@ -1,16 +1,28 @@
 # pr-reviewer
 
-On-demand pull request review in the style of CodeRabbit. You pick the model every time.
+Pull request review in the style of CodeRabbit. You pick the model.
 
-Comment on any PR:
+**Automatic:** every non-draft PR is reviewed when it opens, when it is marked ready for review, and on every push. After the first review, only the new commits are reviewed.
+
+**On demand**, by commenting on the PR:
 
 ```
-/review                                   # default model from config (sonnet)
+/review                                   # review new commits now (default model from config)
 /review model=opus                        # Claude Opus, billed to your Claude subscription
 /review model=haiku                       # quick, cheap pass
 /review model=openai/gpt-5                # any OpenRouter model
 /review model=opus focus on the auth flow # extra instructions for this run
+/review full                              # review the whole PR again, not just new commits
+/review pause                             # stop automatic reviews on this PR
+/review resume                            # turn them back on
+/review help                              # list commands
+/review resolve                           # resolve all of the bot's open threads
+/ask why is this cache keyed by user?     # ask about the PR
+/learn Use Instant, never Date            # teach a convention every later review follows
+/fix                                      # commit fixes for all open findings (/fix in a thread: just that one)
 ```
+
+**Chat:** reply in any thread the bot started, for example "this can't be null, see init()". The bot re-reads the code and answers in the same thread. It withdraws the point if you're right and explains why if you're not. Starting a new review comment with `/ask` on any line works too.
 
 The bot reacts 👀 and posts two things:
 
@@ -25,6 +37,98 @@ The bot reacts 👀 and posts two things:
 2. **A review** with `Actionable comments posted: N`. Inline comments sit on the changed lines, each tagged with a category (Bug, Security, Performance, Tests, Lint, Guidelines, Docs, Maintainability). Where the fix is exact, the comment includes a one-click `suggestion`. Findings outside the diff are listed in the review body.
 
 The walkthrough also stores the bot's memory for the PR as a hidden state block. The bot only trusts a walkthrough it wrote itself, so pasting the marker into a comment does nothing.
+
+## Automatic and incremental reviews
+
+- **Triggers:** `pull_request` events `opened`, `reopened`, `ready_for_review` and `synchronize`.
+- **Skipped:** drafts (unless `auto_review.drafts` is true), PRs from forks (their workflows get no secrets, so a maintainer comments `/review`), authors in `auto_review.ignore_authors` (Dependabot and Renovate by default), titles containing `[skip review]`, and PRs paused with `/review pause`.
+- **Incremental:** the walkthrough remembers the last reviewed commit. Later runs send the model only the diff since that commit and keep only findings that touch lines added in it, so old findings are not repeated. The summary and walkthrough still cover the whole PR. After a force-push that rewrites history, the next run reviews the whole PR. `/review full` does that on demand.
+
+## No repeats, automatic resolving
+
+Each finding gets a stable id, and the walkthrough remembers it along with its review thread. On every later run:
+
+- Threads you resolved by hand close their findings.
+- The model is shown the findings that are still open, and told not to report them again. As a backstop, a new finding in the same file, within 5 lines of an open one, with a similar title, is dropped.
+- The model lists which open findings the new code fixes. The bot replies `✅ Addressed in abc1234: …` in each of those threads and resolves it.
+- The walkthrough shows `Open across all runs: N · ✅ M resolved`.
+
+In chat, if the bot re-checks the code and agrees the point is fixed or wrong, it resolves the thread itself. A developer simply disagreeing isn't enough. `/review resolve` closes every open thread the bot started.
+
+## Pre-merge checks
+
+Every review publishes a GitHub check named **PR Reviewer**. In branch protection, make it required to block merging. The model evaluates each check against the whole PR, and the results are shown in the walkthrough and in the check run.
+
+```json
+"pre_merge_checks": {
+  "description": "warning",
+  "linked_issues": "off",
+  "custom": [
+    { "name": "No new TODOs", "instructions": "The PR adds no TODO or FIXME comments.", "mode": "error" },
+    { "name": "Migrations are reversible", "instructions": "Every new Flyway migration can be rolled back without data loss.", "mode": "warning" }
+  ],
+  "block_on_severity": "major"
+}
+```
+
+| Mode | When the check fails |
+|---|---|
+| `off` | Not evaluated |
+| `warning` | ⚠️ in the walkthrough, and the check run is **neutral** (doesn't block) |
+| `error` | ❌, and the check run **fails** |
+
+`block_on_severity` (`none`, `critical`, `major` or `minor`) also fails the check while open findings of that severity or worse remain. Fixing them, or resolving their threads, clears the check on the next run.
+
+## Linters and scanners
+
+The checks job runs these on the PR's **changed files only**, before installing dependencies:
+
+| Tool | Runs on | Catches |
+|---|---|---|
+| hadolint | `Dockerfile`, `*.Dockerfile`, `Containerfile` | unpinned base images and packages, apt cache left behind, bad `ADD` usage |
+| actionlint | `.github/workflows/*.yml` | workflow syntax errors and script injection through `${{ github.event… }}` |
+| shellcheck | `*.sh`, `*.bash` | quoting bugs, `rm -rf $DIR/*` and similar |
+| gitleaks | every changed file | committed secrets (redacted in the output) |
+| semgrep (`p/default`) | changed code and config files | common security bugs (`eval`, injection, weak crypto, …) |
+
+The tools run as Docker images on the runner. A tool that isn't available is shown as skipped, not failed. The model reports problems on changed lines (as Lint, or Security for gitleaks and semgrep), groups repeats and drops false positives. Turn tools off one by one with `"tools": { "semgrep": false }`.
+
+## `/fix`
+
+`/fix` in the PR conversation fixes every open finding. `/fix f1a2b3c4 f5d6e7f8` fixes only those finding ids, and `/fix` as a reply inside a finding's thread fixes just that one. Claude edits the PR branch, then the bot commits as `github-actions[bot]` and pushes. It then:
+
+- replies `✅ Addressed in <sha>` in each fixed thread and resolves it
+- posts a summary of what was fixed and what was skipped, with reasons (a wrong finding, or one that needs a human decision)
+
+Limits and safety:
+- **Tools:** Claude only has Read, Grep, Glob, Edit and Write, with no shell and no network. It can't run tests, so review the commit.
+- **Git is out of reach:** `.git` is moved out of the working tree while Claude runs, so it can't plant hooks or change git config. Git then runs with hooks and fsmonitor disabled.
+- **The push token** is never in Claude's environment.
+- **Workflows:** changes under `.github/workflows/` are always dropped.
+- **Same-repo PRs only.** The bot can't push to a fork.
+- **CI:** GitHub doesn't start workflows for commits pushed by GitHub Actions. Push again to run CI, and comment `/review` to review the fix.
+- **Turning it off:** set `"fix": { "enabled": false }`.
+
+## Learnings
+
+The bot remembers your team's conventions and applies them to every later review and chat:
+
+- **`/learn <rule>`** in a PR comment adds a rule straight away.
+- **From chat:** if your reply states a lasting convention ("we never use field injection here"), the bot saves it as a rule and says so in its answer.
+- **Where they live:** one issue in the repo, **PR Reviewer learnings**, labelled `pr-reviewer-learnings`. Edit the list to change the rules, or close the issue to drop them all. The bot only trusts that issue if it opened it.
+- **Committed rules:** `.github/pr-review-learnings.md` on the base branch is read as well, one `- rule` per line.
+- **In the review:** the model must not flag code that follows a learning, and flags changed code that breaks one under the Guidelines category. The walkthrough shows `Applied N learnings`.
+- **Turning it off:** set `learnings.enabled` to `false`.
+
+## Chat
+
+| Where | Trigger | Reply |
+|---|---|---|
+| PR conversation | `/ask [model=<name>] <question>` | A PR comment quoting the question |
+| Review thread started by the bot | Any reply | In the same thread |
+| Any line in the diff | A new review comment starting with `/ask` | In that thread |
+
+The model sees the thread, the diff hunk, the PR diff, and its own earlier walkthrough summary. With Claude models it can also open any file in the repo. Chat uses `chat_model` from the config if set, otherwise `default_model`. Replies run in their own job, so they don't wait behind a running review.
 
 ## What the reviewer checks
 
@@ -80,6 +184,7 @@ Add `.github/pr-review.json` on the repo's **default branch** ([full example](ex
   "ignore": ["docs/**"],
   "instructions": "House rules the reviewer should apply.",
   "guideline_files": ["CLAUDE.md", "AGENTS.md"],
+  "auto_review": { "enabled": true, "drafts": false, "incremental": true, "base_branches": [], "ignore_authors": ["dependabot[bot]"] },
   "walkthrough": { "sequence_diagram": true, "effort": true, "linked_issues": true, "suggested_labels": true, "auto_apply_labels": false },
   "checks": {
     "setup": ["npm ci"],
@@ -110,6 +215,7 @@ This uses your `gh` login and your local `claude` login. `--run-checks` runs the
 ## Security model
 
 - Only commenters who are `OWNER`, `MEMBER` or `COLLABORATOR` can trigger a review. Set this with `allowed_associations` on the gate action.
+- Only the `fix` job can write to the repo (`contents: write`). See [`/fix`](#fix) for how it is locked down.
 - PR code runs **only** in the `checks` job. That job has no secrets and a read-only token, and the environment of the command step is scrubbed. Its output reaches the review job only as size-limited data.
 - In the review job, Claude Code has read-only tools only (`Read`, `Grep`, `Glob`). The PR's `.claude/settings*.json`, `.mcp.json` and auto-loaded `CLAUDE.md` are ignored (`--setting-sources user --strict-mcp-config`). The base-branch copies of the guideline files are passed in explicitly instead.
 - The GitHub token is not passed to the model process. Secret values are redacted from the review text before it is posted.

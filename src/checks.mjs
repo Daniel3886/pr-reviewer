@@ -8,7 +8,12 @@ import { join } from 'node:path';
 
 const NO_TEST = /no test specified/;
 
-export function planChecks(dir, checksConfig) {
+export function planChecks(dir, checksConfig, { changedFiles = [], tools = {} } = {}) {
+  const toolCommands = planTools(changedFiles, tools);
+  return { ...planCommands(dir, checksConfig), tools: toolCommands };
+}
+
+function planCommands(dir, checksConfig) {
   if (checksConfig === false) return { source: 'disabled', setup: [], commands: [] };
   const timeoutMinutes = checksConfig?.timeout_minutes ?? 10;
   if (checksConfig && typeof checksConfig === 'object' && Array.isArray(checksConfig.commands)) {
@@ -78,6 +83,17 @@ export function detectChecks(dir) {
 export async function runChecks(plan, dir, { maxOutput = 12_000, env = scrubEnv(process.env), log = () => {} } = {}) {
   const timeoutMs = (plan.timeoutMinutes ?? 10) * 60_000;
   const results = [];
+
+  // Linters and scanners first, before setup installs dependencies into the tree.
+  for (const t of plan.tools || []) {
+    log(`tool: ${t.name}`);
+    const r = await runCommand(t.run, dir, { timeoutMs, maxOutput, env });
+    if (r.output.includes(SKIP_MARK)) {
+      results.push({ phase: 'tool', name: t.name, run: t.label, skipped: true, exitCode: null, output: r.output.replace(SKIP_MARK, '').trim() });
+    } else {
+      results.push({ phase: 'tool', name: t.name, run: t.label, ...r });
+    }
+  }
   let setupFailed = false;
 
   for (const run of plan.setup) {
@@ -98,6 +114,66 @@ export async function runChecks(plan, dir, { maxOutput = 12_000, env = scrubEnv(
     results.push({ phase: 'check', name: c.name, run: c.run, ...(await runCommand(c.run, dir, { timeoutMs, maxOutput, env })) });
   }
   return { source: plan.source, results };
+}
+
+const SKIP_MARK = '__PRR_SKIP__';
+
+// Single-quote a value for bash.
+export function shq(s) {
+  return `'${String(s).replace(/'/g, `'\\''`)}'`;
+}
+
+const DOCKER_GUARD = `command -v docker >/dev/null 2>&1 || { echo "${SKIP_MARK} docker is not available"; exit 0; }`;
+// Pull quietly first so download progress does not end up in the output the model reads.
+const pull = (image) => `${DOCKER_GUARD}; docker pull -q ${image} >/dev/null 2>&1 || true`;
+const CODE_EXT = /\.(js|jsx|mjs|cjs|ts|tsx|py|go|java|kt|kts|rb|php|cs|c|cc|cpp|h|hpp|rs|scala|swift|sh|bash|tf|yaml|yml|json|xml|html|vue|svelte)$/i;
+const DOCKERFILE = /(^|\/)(Dockerfile|Containerfile)([.-][^/]*)?$|\.Dockerfile$/i;
+const WORKFLOW = /^\.github\/workflows\/[^/]+\.ya?ml$/;
+const SHELL = /\.(sh|bash)$/;
+
+// Picks tools by which files the PR changes; every tool sees only those files.
+export function planTools(changedFiles, tools = {}) {
+  const files = changedFiles.filter((f) => typeof f === 'string' && f && !f.includes('\0'));
+  const out = [];
+  const on = (name) => tools[name] !== false;
+
+  const dockerfiles = files.filter((f) => DOCKERFILE.test(f));
+  if (on('hadolint') && dockerfiles.length) {
+    out.push({
+      name: 'hadolint', label: `hadolint ${dockerfiles.join(' ')}`,
+      run: `${pull('hadolint/hadolint')}; rc=0; for f in ${dockerfiles.map(shq).join(' ')}; do echo "== $f"; docker run --rm -i hadolint/hadolint hadolint --no-color - < "$f" || rc=1; done; exit $rc`,
+    });
+  }
+  const workflows = files.filter((f) => WORKFLOW.test(f));
+  if (on('actionlint') && workflows.length) {
+    out.push({
+      name: 'actionlint', label: `actionlint ${workflows.join(' ')}`,
+      run: `${pull('rhysd/actionlint:latest')}; docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:latest -no-color ${workflows.map(shq).join(' ')}`,
+    });
+  }
+  const scripts = files.filter((f) => SHELL.test(f));
+  if (on('shellcheck') && scripts.length) {
+    out.push({
+      name: 'shellcheck', label: `shellcheck ${scripts.join(' ')}`,
+      run: `command -v shellcheck >/dev/null 2>&1 || { echo "${SKIP_MARK} shellcheck is not installed"; exit 0; }; shellcheck -f gcc ${scripts.map(shq).join(' ')}`,
+    });
+  }
+  if (on('gitleaks') && files.length) {
+    // Copy just the changed files so the scan covers the PR, not the whole history.
+    out.push({
+      name: 'gitleaks', label: `gitleaks on ${files.length} changed file(s)`,
+      run: `${pull('zricethezav/gitleaks:latest')}; d=$(mktemp -d); for f in ${files.map(shq).join(' ')}; do [ -f "$f" ] && mkdir -p "$d/$(dirname "$f")" && cp "$f" "$d/$f"; done; ` +
+        `docker run --rm -v "$d:/scan" zricethezav/gitleaks:latest dir /scan --no-banner --redact --exit-code 1 -v`,
+    });
+  }
+  const code = files.filter((f) => CODE_EXT.test(f) && !/(^|\/)(package-lock|pnpm-lock|yarn)\b/.test(f));
+  if (on('semgrep') && code.length) {
+    out.push({
+      name: 'semgrep', label: `semgrep p/default on ${code.length} changed file(s)`,
+      run: `${pull('semgrep/semgrep')}; docker run --rm -v "$PWD:/src" -w /src semgrep/semgrep semgrep scan --config p/default --metrics=off --error --quiet --disable-version-check ${code.map(shq).join(' ')}`,
+    });
+  }
+  return out;
 }
 
 // Removes anything secret-looking before running PR code.
@@ -154,7 +230,7 @@ export function parseChecksFile(text) {
   return {
     source: String(data.source || 'unknown').slice(0, 20),
     results: data.results.slice(0, 30).map((r) => ({
-      phase: r.phase === 'setup' ? 'setup' : 'check',
+      phase: ['setup', 'tool'].includes(r.phase) ? r.phase : 'check',
       name: String(r.name ?? '').slice(0, 60),
       run: String(r.run ?? '').slice(0, 300),
       exitCode: Number.isInteger(r.exitCode) ? r.exitCode : null,

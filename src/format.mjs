@@ -28,7 +28,7 @@ export function commentBody(f) {
   if (f.suggestion != null && f.suggestion !== '') {
     s += `\n\n\`\`\`suggestion\n${f.suggestion.replace(/\n$/, '')}\n\`\`\``;
   }
-  if (f.id) s += `\n\n<!-- prr:${f.id} -->`;
+  s += f.id ? `\n\n<!-- prr:${f.id} -->` : '\n\n<!-- prr -->';
   return s;
 }
 
@@ -83,7 +83,7 @@ export function checksSection(checks) {
     const icon = r.skipped ? '⏭️' : r.timedOut ? '⏱️' : r.exitCode === 0 ? '✅' : '❌';
     const status = r.skipped ? 'skipped' : r.timedOut ? 'timed out' : r.exitCode === 0 ? 'passed' : `exit ${r.exitCode}`;
     const secs = r.durationMs ? `${Math.round(r.durationMs / 1000)}s` : '';
-    return `| ${icon} | ${r.phase === 'setup' ? 'setup' : r.name} | \`${r.run.replace(/\|/g, '\\|')}\` | ${status} | ${secs} |`;
+    return `| ${icon} | ${r.phase === 'setup' ? 'setup' : r.phase === 'tool' ? `🔧 ${r.name}` : r.name} | \`${r.run.replace(/\|/g, '\\|')}\` | ${status} | ${secs} |`;
   });
   return ['', '<details><summary>Checks</summary>', '', '| | Check | Command | Result | Time |', '|---|---|---|---|---|', ...rows, '', '</details>'];
 }

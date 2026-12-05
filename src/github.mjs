@@ -68,6 +68,14 @@ export class GitHub {
     return this.request('GET', `/repos/${repo}/pulls/${number}`, { accept: 'application/vnd.github.v3.diff', raw: true });
   }
 
+  compare(repo, base, head) {
+    return this.request('GET', `/repos/${repo}/compare/${base}...${head}`);
+  }
+
+  compareDiff(repo, base, head) {
+    return this.request('GET', `/repos/${repo}/compare/${base}...${head}`, { accept: 'application/vnd.github.v3.diff', raw: true });
+  }
+
   getIssue(repo, number) {
     return this.request('GET', `/repos/${repo}/issues/${number}`);
   }
@@ -92,6 +100,34 @@ export class GitHub {
     }
   }
 
+  listIssuesByLabel(repo, label) {
+    return this.paginate(`/repos/${repo}/issues?state=open&labels=${encodeURIComponent(label)}`, 3);
+  }
+
+  createIssue(repo, issue) {
+    return this.request('POST', `/repos/${repo}/issues`, { body: issue });
+  }
+
+  updateIssue(repo, number, fields) {
+    return this.request('PATCH', `/repos/${repo}/issues/${number}`, { body: fields });
+  }
+
+  createLabel(repo, name, color, description) {
+    return this.request('POST', `/repos/${repo}/labels`, { body: { name, color, description } });
+  }
+
+  createCheckRun(repo, body) {
+    return this.request('POST', `/repos/${repo}/check-runs`, { body });
+  }
+
+  createStatus(repo, sha, body) {
+    return this.request('POST', `/repos/${repo}/statuses/${sha}`, { body });
+  }
+
+  listPullFiles(repo, number) {
+    return this.paginate(`/repos/${repo}/pulls/${number}/files`, 30);
+  }
+
   getTree(repo, sha) {
     return this.request('GET', `/repos/${repo}/git/trees/${sha}?recursive=1`);
   }
@@ -110,6 +146,26 @@ export class GitHub {
 
   updateComment(repo, commentId, body) {
     return this.request('PATCH', `/repos/${repo}/issues/comments/${commentId}`, { body: { body } });
+  }
+
+  getReviewComment(repo, commentId) {
+    return this.request('GET', `/repos/${repo}/pulls/comments/${commentId}`);
+  }
+
+  listReviewComments(repo, number) {
+    return this.paginate(`/repos/${repo}/pulls/${number}/comments`);
+  }
+
+  replyToReviewComment(repo, number, commentId, body) {
+    return this.request('POST', `/repos/${repo}/pulls/${number}/comments/${commentId}/replies`, { body: { body } });
+  }
+
+  reactReviewComment(repo, commentId, content) {
+    return this.request('POST', `/repos/${repo}/pulls/comments/${commentId}/reactions`, { body: { content } }).catch(() => null);
+  }
+
+  listReviewCommentsForReview(repo, number, reviewId) {
+    return this.paginate(`/repos/${repo}/pulls/${number}/reviews/${reviewId}/comments`);
   }
 
   createReview(repo, number, review) {

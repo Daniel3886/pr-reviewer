@@ -1,4 +1,5 @@
 import { CATEGORY_LABEL, ICON, checksSection, severityCounts } from './format.mjs';
+import { premergeSection } from './premerge.mjs';
 import { WALKTHROUGH_MARKER, embedState, statusBlock } from './state.mjs';
 
 const ISSUE_ICON = { addressed: '✅', partial: '🟡', not_addressed: '❌', unclear: '❔' };
@@ -15,11 +16,14 @@ export function inProgressBody({ sha, model }) {
   ].join('\n');
 }
 
-export function renderWalkthrough({ review, findings, modelLabel, modelId, backend, usage, headSha, checks, guidelines, ignored, options, state, statusText }) {
+export function renderWalkthrough({ review, findings, modelLabel, modelId, backend, usage, headSha, checks, guidelines, ignored, options, state, statusText, range, resolvedNow = [], duplicates = 0, learnings = [], premerge = null }) {
   const w = review.walkthrough || {};
   const o = { changed_files: true, sequence_diagram: true, effort: true, linked_issues: true, suggested_labels: true, ...options };
   const lines = [WALKTHROUGH_MARKER, '## 🤖 PR Reviewer', ''];
-  lines.push(statusBlock(statusText || `> ✅ Reviewed \`${headSha.slice(0, 7)}\` with \`${modelLabel}\``), '');
+  const reviewed = range
+    ? `\`${range.from.slice(0, 7)}..${headSha.slice(0, 7)}\` (${range.commits} new commit${range.commits === 1 ? '' : 's'})`
+    : `\`${headSha.slice(0, 7)}\``;
+  lines.push(statusBlock(statusText || `> ✅ Reviewed ${reviewed} with \`${modelLabel}\``), '');
 
   lines.push('### Summary', '', review.summary.trim(), '');
 
@@ -48,6 +52,8 @@ export function renderWalkthrough({ review, findings, modelLabel, modelId, backe
     lines.push('');
   }
 
+  lines.push(...premergeSection(premerge));
+
   if (review.test_assessment?.trim()) lines.push(`**Tests:** ${review.test_assessment.trim()}`, '');
 
   const counts = severityCounts(findings);
@@ -61,11 +67,23 @@ export function renderWalkthrough({ review, findings, modelLabel, modelId, backe
     lines[lines.length - 1] += ` · ${cats.join(', ')}`;
   }
 
+  const open = (state?.findings || []).filter((f) => f.status === 'open');
+  const closed = (state?.findings || []).filter((f) => f.status === 'resolved');
+  if (state?.findings?.length) {
+    const oc = severityCounts(open);
+    lines.push(`**Open across all runs:** ${open.length}${oc.length ? ` (${oc.map(([s, n]) => `${ICON[s]} ${n}`).join(' · ')})` : ''} · ✅ ${closed.length} resolved`);
+  }
+  const notes = [];
+  if (resolvedNow.length) notes.push(`✅ ${resolvedNow.length} earlier finding(s) fixed by this push and resolved`);
+  if (duplicates) notes.push(`${duplicates} repeat(s) of still-open findings skipped`);
+  if (notes.length) lines.push(`<sub>${notes.join(' · ')}</sub>`);
+
   lines.push(...checksSection(checks));
 
   const extras = [];
   if (o.suggested_labels && w.suggested_labels?.length) extras.push(`Suggested labels: ${w.suggested_labels.map((l) => `\`${l}\``).join(', ')}`);
   if (guidelines?.length) extras.push(`Checked against ${guidelines.map((g) => `\`${g.path}\``).join(', ')}`);
+  if (learnings?.length) extras.push(`Applied ${learnings.length} learning${learnings.length === 1 ? '' : 's'}`);
   if (ignored?.length) extras.push(`Skipped ${ignored.length} ignored file(s)`);
   if (extras.length) lines.push('', `<sub>${extras.join(' · ')}</sub>`);
 
@@ -78,13 +96,24 @@ export function renderWalkthrough({ review, findings, modelLabel, modelId, backe
   return embedState(lines.join('\n'), state);
 }
 
+export const COMMANDS = [
+  ['/review [model=<name>] [focus…]', 'review new commits since the last review (or the whole PR the first time)'],
+  ['/review full', 'review the whole PR again'],
+  ['/review pause', 'stop automatic reviews on this PR'],
+  ['/review resume', 'turn automatic reviews back on'],
+  ['/review help', 'show this list'],
+  ['/review resolve', 'resolve all of the bot\'s open review threads'],
+  ['/ask [model=<name>] <question>', 'ask about the PR; replying in a review thread works too'],
+  ['/learn <rule>', 'teach a convention that every later review follows'],
+  ['/fix [model=<name>] [ids…]', 'commit fixes for open findings (in a thread: just that one)'],
+];
+
 export function commandsHelp() {
-  return [
-    '<details><summary>Commands</summary>',
-    '',
-    '- `/review [model=<name>] [focus…]`: review the PR',
-    '</details>',
-  ].join('\n');
+  return ['<details><summary>Commands</summary>', '', ...COMMANDS.map(([c, d]) => `- \`${c}\`: ${d}`), '</details>'].join('\n');
+}
+
+export function helpText() {
+  return ['## 🤖 PR Reviewer commands', '', '| Command | What it does |', '|---|---|', ...COMMANDS.map(([c, d]) => `| \`${c}\` | ${d} |`)].join('\n');
 }
 
 export function cleanMermaid(src) {
