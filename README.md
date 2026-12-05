@@ -54,6 +54,44 @@ Each finding gets a stable id, and the walkthrough remembers it along with its r
 
 In chat, if the bot re-checks the code and agrees the point is fixed or wrong, it resolves the thread itself. A developer simply disagreeing isn't enough. `/review resolve` closes every open thread the bot started.
 
+## Pre-merge checks
+
+Every review publishes a GitHub check named **PR Reviewer**. In branch protection, make it required to block merging. The model evaluates each check against the whole PR, and the results are shown in the walkthrough and in the check run.
+
+```json
+"pre_merge_checks": {
+  "description": "warning",
+  "linked_issues": "off",
+  "custom": [
+    { "name": "No new TODOs", "instructions": "The PR adds no TODO or FIXME comments.", "mode": "error" },
+    { "name": "Migrations are reversible", "instructions": "Every new Flyway migration can be rolled back without data loss.", "mode": "warning" }
+  ],
+  "block_on_severity": "major"
+}
+```
+
+| Mode | When the check fails |
+|---|---|
+| `off` | Not evaluated |
+| `warning` | ⚠️ in the walkthrough, and the check run is **neutral** (doesn't block) |
+| `error` | ❌, and the check run **fails** |
+
+`block_on_severity` (`none`, `critical`, `major` or `minor`) also fails the check while open findings of that severity or worse remain. Fixing them, or resolving their threads, clears the check on the next run.
+
+## Linters and scanners
+
+The checks job runs these on the PR's **changed files only**, before installing dependencies:
+
+| Tool | Runs on | Catches |
+|---|---|---|
+| hadolint | `Dockerfile`, `*.Dockerfile`, `Containerfile` | unpinned base images and packages, apt cache left behind, bad `ADD` usage |
+| actionlint | `.github/workflows/*.yml` | workflow syntax errors and script injection through `${{ github.event… }}` |
+| shellcheck | `*.sh`, `*.bash` | quoting bugs, `rm -rf $DIR/*` and similar |
+| gitleaks | every changed file | committed secrets (redacted in the output) |
+| semgrep (`p/default`) | changed code and config files | common security bugs (`eval`, injection, weak crypto, …) |
+
+The tools run as Docker images on the runner. A tool that isn't available is shown as skipped, not failed. The model reports problems on changed lines (as Lint, or Security for gitleaks and semgrep), groups repeats and drops false positives. Turn tools off one by one with `"tools": { "semgrep": false }`.
+
 ## Learnings
 
 The bot remembers your team's conventions and applies them to every later review and chat:

@@ -8,6 +8,7 @@ import { buildReview, normalizeFindings, redactSecrets, redactText } from './for
 import { dedupe, findingId, loadThreads, openFindings, resolveFindings, storeFindings, syncResolvedByHumans } from './findings.mjs';
 import { loadGuidelines } from './guidelines.mjs';
 import { loadLearnings } from './learnings.mjs';
+import { checksToEvaluate, evaluate, publishCheck } from './premerge.mjs';
 import { runModel } from './model.mjs';
 import { REVIEW_SCHEMA, SYSTEM_PROMPT, buildUserPrompt } from './prompt.mjs';
 import { embedState, findWalkthrough, upsertWalkthrough, withStatus } from './state.mjs';
@@ -129,9 +130,10 @@ export async function runReview({ gh, repo, number, modelName, focus, full = fal
     if (linkedIssues.length) onStatus(`Linked issues: ${linkedIssues.map((i) => `#${i.number}`).join(', ')}`);
     if (checks) onStatus(`Checks: ${checks.results.map((r) => `${r.name}=${r.skipped ? 'skipped' : r.exitCode}`).join(', ') || 'none found'}`);
 
+    const preMergeChecks = checksToEvaluate(config.pre_merge_checks);
     const truncated = text.length > config.max_diff_chars;
     const diffText = truncated ? text.slice(0, config.max_diff_chars) : text;
-    const common = { pr, focus, instructions: config.instructions, ignored, truncated, guidelines, checks, linkedIssues, labels, openFindings: open, learnings };
+    const common = { pr, focus, instructions: config.instructions, ignored, truncated, guidelines, checks, linkedIssues, labels, openFindings: open, learnings, preMergeChecks };
     const incremental = range ? { from: range.from, to: pr.headSha, commits: range.commits } : null;
 
     let prompt;
@@ -201,19 +203,28 @@ export async function runReview({ gh, repo, number, modelName, focus, full = fal
     }
     storeFindings(nextState, built.findings, pr.headSha);
 
+    const premerge = evaluate({
+      checks: preMergeChecks,
+      verdicts: review.pre_merge_checks,
+      openFindings: openFindings(nextState),
+      blockOn: config.pre_merge_checks.block_on_severity,
+    });
+
     const walkthrough = redactText(renderWalkthrough({
       review, findings: built.findings, modelLabel: resolved.label, modelId: resolved.model, backend: resolved.backend,
       usage, headSha: pr.headSha, checks, guidelines, ignored, options: config.walkthrough, state: nextState, range,
-      resolvedNow, duplicates: duplicates.length, learnings,
+      resolvedNow, duplicates: duplicates.length, learnings, premerge,
     }), secrets);
 
     if (post) {
       await gh.updateComment(repo, wt.id, walkthrough);
+      const via = await publishCheck(gh, repo, pr.headSha, premerge, wt.html_url).catch((e) => onStatus(`Could not publish the check: ${e.message}`));
+      if (via) onStatus(`Pre-merge checks: ${premerge.conclusion} (${via})`);
       if (config.walkthrough?.auto_apply_labels && review.walkthrough?.suggested_labels?.length) {
         await gh.addLabels(repo, number, review.walkthrough.suggested_labels).catch(() => {});
       }
     }
-    return { ...built, review, resolved, walkthrough, usage, resolvedNow, duplicates, state: nextState };
+    return { ...built, review, resolved, walkthrough, usage, resolvedNow, duplicates, state: nextState, premerge };
   } catch (e) {
     if (post && wt) {
       await gh.updateComment(repo, wt.id, withStatus(wt.body, `> ❌ Review of \`${pr.headSha.slice(0, 7)}\` failed: ${String(e.message).split('\n')[0].slice(0, 200)}`)).catch(() => {});

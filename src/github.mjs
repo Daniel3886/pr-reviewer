@@ -116,6 +116,18 @@ export class GitHub {
     return this.request('POST', `/repos/${repo}/labels`, { body: { name, color, description } });
   }
 
+  createCheckRun(repo, body) {
+    return this.request('POST', `/repos/${repo}/check-runs`, { body });
+  }
+
+  createStatus(repo, sha, body) {
+    return this.request('POST', `/repos/${repo}/statuses/${sha}`, { body });
+  }
+
+  listPullFiles(repo, number) {
+    return this.paginate(`/repos/${repo}/pulls/${number}/files`, 30);
+  }
+
   getTree(repo, sha) {
     return this.request('GET', `/repos/${repo}/git/trees/${sha}?recursive=1`);
   }

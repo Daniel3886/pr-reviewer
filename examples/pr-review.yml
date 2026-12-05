@@ -69,6 +69,7 @@ jobs:
       contents: read
       pull-requests: write
       issues: write
+      checks: write          # publish the "PR Reviewer" check run
       actions: read          # download the checks artifact
     steps:
       - uses: __ACTION_REPO__@main

@@ -33,6 +33,18 @@ export const DEFAULTS = {
   },
   // Rules learned from feedback (/learn, or chat), applied to reviews and chat.
   learnings: { enabled: true, max_chars: 8000 },
+  // Published as the "PR Reviewer" check run. Modes: off | warning | error.
+  // warning failures give a neutral check, error failures a failing one.
+  pre_merge_checks: {
+    description: 'warning',
+    linked_issues: 'off',
+    // [{ "name": "No new TODOs", "instructions": "...", "mode": "error" }]
+    custom: [],
+    // Fail the check while findings of this severity or worse are open: none | critical | major | minor.
+    block_on_severity: 'none',
+  },
+  // Linters and scanners run in the checks job on the PR's changed files (Docker images on the runner).
+  tools: { hadolint: true, actionlint: true, shellcheck: true, gitleaks: true, semgrep: true },
   // Sections of the sticky walkthrough comment.
   walkthrough: {
     changed_files: true,
@@ -53,6 +65,8 @@ export async function loadConfig(gh, repo, ref) {
     return { ...DEFAULTS, ...user, walkthrough: { ...DEFAULTS.walkthrough, ...(user.walkthrough || {}) },
       auto_review: { ...DEFAULTS.auto_review, ...(user.auto_review || {}) },
       learnings: { ...DEFAULTS.learnings, ...(user.learnings || {}) },
+      pre_merge_checks: { ...DEFAULTS.pre_merge_checks, ...(user.pre_merge_checks || {}) },
+      tools: { ...DEFAULTS.tools, ...(user.tools || {}) },
     };
   } catch (e) {
     throw new Error(`Could not parse ${CONFIG_PATH}: ${e.message}`);

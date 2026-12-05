@@ -70,9 +70,11 @@ async function checksPlan() {
   const gh = new GitHub(env.GITHUB_TOKEN);
   const pr = await gh.getPull(env.GITHUB_REPOSITORY, Number(env.PR_NUMBER));
   const config = await loadConfig(gh, env.GITHUB_REPOSITORY, pr.base.sha);
-  const plan = planChecks(env.GITHUB_WORKSPACE, config.checks);
+  const files = await gh.listPullFiles(env.GITHUB_REPOSITORY, Number(env.PR_NUMBER));
+  const changedFiles = files.filter((f) => f.status !== 'removed').map((f) => f.filename);
+  const plan = planChecks(env.GITHUB_WORKSPACE, config.checks, { changedFiles, tools: config.tools });
   writeJson(env.CHECKS_PLAN, plan);
-  console.log(`Checks (${plan.source}): setup=${JSON.stringify(plan.setup)} commands=${JSON.stringify(plan.commands)}`);
+  console.log(`Checks (${plan.source}): tools=${plan.tools.map((t) => t.name).join(',') || 'none'} setup=${JSON.stringify(plan.setup)} commands=${JSON.stringify(plan.commands)}`);
 }
 
 async function checksRun() {
@@ -207,8 +209,10 @@ async function local(argv) {
   if (argv.includes('--run-checks')) {
     const prData = await gh.getPull(repo, Number(num));
     const config = await loadConfig(gh, repo, prData.base.sha);
-    const plan = planChecks(repoDir, config.checks);
-    console.error(`Running checks (${plan.source}): ${[...plan.setup, ...plan.commands.map((c) => c.run)].join(' ; ') || 'none'}`);
+    const files = await gh.listPullFiles(repo, Number(num));
+    const changedFiles = files.filter((f) => f.status !== 'removed').map((f) => f.filename);
+    const plan = planChecks(repoDir, config.checks, { changedFiles, tools: config.tools });
+    console.error(`Running checks (${plan.source}): ${[...plan.tools.map((t) => t.label), ...plan.setup, ...plan.commands.map((c) => c.run)].join(' ; ') || 'none'}`);
     checks = await runChecks(plan, repoDir, { env: scrubEnv(process.env), log: (s) => console.error(`  ${s}`) });
   }
 

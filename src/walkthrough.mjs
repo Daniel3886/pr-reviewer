@@ -1,4 +1,5 @@
 import { CATEGORY_LABEL, ICON, checksSection, severityCounts } from './format.mjs';
+import { premergeSection } from './premerge.mjs';
 import { WALKTHROUGH_MARKER, embedState, statusBlock } from './state.mjs';
 
 const ISSUE_ICON = { addressed: '✅', partial: '🟡', not_addressed: '❌', unclear: '❔' };
@@ -15,7 +16,7 @@ export function inProgressBody({ sha, model }) {
   ].join('\n');
 }
 
-export function renderWalkthrough({ review, findings, modelLabel, modelId, backend, usage, headSha, checks, guidelines, ignored, options, state, statusText, range, resolvedNow = [], duplicates = 0, learnings = [] }) {
+export function renderWalkthrough({ review, findings, modelLabel, modelId, backend, usage, headSha, checks, guidelines, ignored, options, state, statusText, range, resolvedNow = [], duplicates = 0, learnings = [], premerge = null }) {
   const w = review.walkthrough || {};
   const o = { changed_files: true, sequence_diagram: true, effort: true, linked_issues: true, suggested_labels: true, ...options };
   const lines = [WALKTHROUGH_MARKER, '## 🤖 PR Reviewer', ''];
@@ -50,6 +51,8 @@ export function renderWalkthrough({ review, findings, modelLabel, modelId, backe
     for (const i of w.linked_issues) lines.push(`| #${i.number} | ${ISSUE_ICON[i.status] || '❔'} ${i.status.replace('_', ' ')} | ${oneLine(i.note)} |`);
     lines.push('');
   }
+
+  lines.push(...premergeSection(premerge));
 
   if (review.test_assessment?.trim()) lines.push(`**Tests:** ${review.test_assessment.trim()}`, '');
 
