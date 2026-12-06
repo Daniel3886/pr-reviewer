@@ -51,6 +51,11 @@ export function fitBody(text, max = MAX_BODY_CHARS) {
     let cut = head.slice(0, room);
     const nl = cut.lastIndexOf('\n');
     if (nl > room / 2) cut = cut.slice(0, nl);
+    // One very long line: cut on whitespace so an escaped `@name` is never split in two.
+    else if (cut.length === room && room < head.length) {
+      const sp = cut.search(/\s\S*$/);
+      if (sp > room / 2) cut = cut.slice(0, sp);
+    }
     const out = `${cut}${closers(cut)}${NOTE}${tail}`;
     if (out.length <= max) return out;
     room -= out.length - max;

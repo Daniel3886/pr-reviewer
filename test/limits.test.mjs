@@ -87,3 +87,11 @@ test('embedState gives the state more room when the visible text is short', () =
   assert.ok(short > long, `${short} vs ${long}`);
   assert.ok(embedState('short body', { version: 1, findings }).length <= WALKTHROUGH_BUDGET);
 });
+
+test('fitBody never splits an escaped mention on a single long line', () => {
+  const words = Array.from({ length: 4000 }, (_, i) => (i % 7 ? 'word' : '`@someone`')).join(' ');
+  const out = fitBody(words, 5000);
+  assert.ok(out.length <= 5000);
+  const kept = out.split('\n')[0];
+  assert.equal((kept.match(/`/g) || []).length % 2, 0);
+});
