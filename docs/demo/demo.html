@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>pr-reviewer demo frames</title>
+<!--
+  Source for docs/demo.gif. Each step is one frame, picked with the URL hash (#1 ... #6).
+  Rebuild the GIF with scripts/render-demo.sh.
+-->
+<style>
+  :root {
+    /* Dark only: the GIF is shown in one theme. */
+    color-scheme: dark;
+    --bg: #0d1117; --surface: #151b23; --fg: #e6edf3; --muted: #9198a1; --line: #30363d;
+    --accent: #2f9e94; --accent-soft: #12332f; --ok: #3fb950; --bad: #f85149; --warn: #d29922;
+    --bar: #010409; --chip-bg: rgba(56,139,253,.15); --chip-fg: #58a6ff; --code-bg: rgba(110,118,129,.35);
+    --add: rgba(46,160,67,.22); --del: rgba(248,81,73,.22); --pill: #238636; --cap-sub: #9198a1;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 960px; height: 600px; overflow: hidden; background: var(--bg); color: var(--fg); font: 13px/1.45 var(--sans); }
+  .cap { height: 74px; padding: 12px 20px; background: var(--bar); color: var(--fg); border-bottom: 1px solid var(--line); display: flex; gap: 14px; align-items: center; }
+  .cap .n { font: 600 12px var(--mono); border: 1px solid var(--line); border-radius: 999px; padding: 3px 9px; white-space: nowrap; }
+  .cap h1 { margin: 0; font-size: 18px; font-weight: 600; }
+  .cap p { margin: 2px 0 0; font-size: 13px; color: var(--cap-sub); }
+  .main { display: grid; grid-template-columns: 1fr 250px; height: 526px; }
+  .tl { padding: 14px 18px; display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
+  .side { border-left: 1px solid var(--line); background: var(--surface); padding: 14px; display: flex; flex-direction: column; gap: 14px; }
+  .prh { display: flex; align-items: center; gap: 8px; }
+  .prh b { font-size: 15px; }
+  .prh .num { color: var(--muted); font-size: 15px; }
+  .pill { font: 600 11px var(--sans); color: var(--fg); background: var(--pill); border-radius: 999px; padding: 2px 9px; }
+  .br { color: var(--muted); font-size: 12px; margin-top: -6px; }
+  .br code { background: var(--chip-bg); color: var(--chip-fg); padding: 0 4px; border-radius: 4px; font-size: 11px; }
+  .ev { color: var(--muted); font-size: 12px; display: flex; align-items: center; gap: 8px; }
+  .ev::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .card .hd { background: var(--bg); border-bottom: 1px solid var(--line); padding: 6px 10px; font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+  .card .hd b { color: var(--fg); }
+  .bot { display: inline-block; width: 16px; height: 16px; border-radius: 4px; background: var(--accent); }
+  .me { display: inline-block; width: 16px; height: 16px; border-radius: 50%; background: var(--muted); }
+  .card .bd { padding: 8px 12px; }
+  .card .bd p { margin: 0 0 6px; }
+  .card .bd p:last-child { margin-bottom: 0; }
+  h3 { margin: 4px 0 4px; font-size: 13px; }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; margin: 2px 0 6px; }
+  td, th { border: 1px solid var(--line); padding: 3px 7px; text-align: left; vertical-align: top; }
+  th { background: var(--bg); font-weight: 600; }
+  code { font-family: var(--mono); font-size: 11.5px; background: var(--code-bg); padding: 0 4px; border-radius: 4px; }
+  .q { color: var(--muted); border-left: 3px solid var(--line); padding-left: 8px; margin-bottom: 6px; }
+  .diff { font: 11.5px/1.55 var(--mono); }
+  .diff div { white-space: pre; padding: 0 10px; }
+  .diff .ln { color: var(--muted); display: inline-block; width: 26px; }
+  .diff .a { background: var(--add); }
+  .diff .d { background: var(--del); }
+  .thread { margin: 4px 10px 8px; display: flex; flex-direction: column; gap: 6px; }
+  .thread .card { border-color: var(--line); }
+  .resolved { font: 600 11px var(--sans); color: var(--ok); margin: 0 10px 8px; }
+  .sugg { border: 1px solid var(--line); border-radius: 6px; margin-top: 6px; overflow: hidden; }
+  .sugg .t { background: var(--bg); padding: 3px 8px; font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--line); }
+  .tracked { background: var(--accent-soft); border-radius: 5px; padding: 4px 8px; font-size: 12px; margin-top: 6px; }
+  .side h4 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .job { display: grid; grid-template-columns: 16px 1fr auto; gap: 8px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--bg); font-size: 12.5px; }
+  .job .st { font-size: 11px; color: var(--muted); }
+  .dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--line); }
+  .dot.done { background: var(--ok); border-color: var(--ok); }
+  .dot.run { border-color: var(--warn); border-top-color: transparent; }
+  .dot.skip { background: var(--line); }
+  .dot.fail { background: var(--bad); border-color: var(--bad); }
+  .note { font-size: 11.5px; color: var(--muted); }
+  .chk { display: flex; gap: 8px; align-items: center; font-size: 12.5px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; }
+  .chk.ok { border-color: var(--ok); }
+  .chk.bad { border-color: var(--bad); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+  <div class="cap"><span class="n" id="n">1 / 6</span><div><h1 id="t"></h1><p id="d"></p></div></div>
+  <div class="main">
+    <div class="tl">
+      <div class="prh"><b>Add rate limiting to the login endpoint</b><span class="num">#42</span><span class="pill">Open</span></div>
+      <div class="br">wants to merge <code>feature/rate-limit</code> into <code>main</code></div>
+
+      <div class="ev" data-s="1-2">You opened this pull request</div>
+
+      <!-- Walkthrough while the review runs -->
+      <div class="card" data-s="1-2">
+        <div class="hd"><span class="bot"></span><b>github-actions</b> bot commented</div>
+        <div class="bd">
+          <h3>PR Reviewer</h3>
+          <p class="q"><b>Review in progress</b> for <code>a1b2c3d</code> with <code>sonnet</code>…</p>
+          <p class="note">The walkthrough will appear here when the review finishes.</p>
+        </div>
+      </div>
+
+      <!-- Checks job output -->
+      <div class="card" data-s="2">
+        <div class="hd">Checks job · runs the PR's code · no secrets, read-only token</div>
+        <div class="bd">
+          <table>
+            <tr><th></th><th>Check</th><th>Command</th><th>Result</th><th>Time</th></tr>
+            <tr><td>✅</td><td>setup</td><td><code>npm ci</code></td><td>passed</td><td>9s</td></tr>
+            <tr><td>✅</td><td>lint</td><td><code>npm run lint</code></td><td>passed</td><td>3s</td></tr>
+            <tr><td>✅</td><td>tests</td><td><code>npm test</code></td><td>passed</td><td>14s</td></tr>
+            <tr><td>✅</td><td>semgrep (tool)</td><td><code>semgrep --config p/default</code></td><td>passed</td><td>6s</td></tr>
+          </table>
+        </div>
+      </div>
+
+      <!-- Finished walkthrough -->
+      <div class="card" data-s="3">
+        <div class="hd"><span class="bot"></span><b>github-actions</b> bot commented · edited</div>
+        <div class="bd">
+          <h3>PR Reviewer</h3>
+          <p class="q">✅ Reviewed <code>a1b2c3d</code> with <code>sonnet</code></p>
+          <h3>Summary</h3>
+          <p>Adds a per-IP rate limit (5 attempts / minute) to <code>POST /login</code> and returns 429 with <code>Retry-After</code>.</p>
+          <table>
+            <tr><th>Files</th><th>Summary</th></tr>
+            <tr><td><code>src/middleware/rateLimit.ts</code></td><td>New sliding-window limiter keyed by client IP</td></tr>
+            <tr><td><code>test/login.test.ts</code></td><td>Covers the 6th attempt and the reset window</td></tr>
+          </table>
+          <p><b>Estimated review effort:</b> 2/5 (simple) · one middleware and its tests, ~10 min.</p>
+          <p><b>Pre-merge checks:</b> ✅ Description · ✅ No new TODOs</p>
+          <p><b>Findings this run:</b> 🟠 1 major · 🟡 1 minor · Security, Tests</p>
+          <p><b>Open across all runs:</b> 2 (🟠 1 · 🟡 1) · ✅ 0 resolved</p>
+        </div>
+      </div>
+
+      <!-- Inline finding with a suggestion -->
+      <div class="card" data-s="4-6">
+        <div class="hd"><b>src/middleware/rateLimit.ts</b></div>
+        <div class="diff">
+          <div><span class="ln">11</span> export function rateLimit(req, res, next) {</div>
+          <div class="a"><span class="ln">12</span>+  const ip = req.headers['x-forwarded-for'] || req.ip;</div>
+          <div class="a"><span class="ln">13</span>+  if (limiter.hit(ip) &gt; 5) return tooMany(res);</div>
+        </div>
+        <div class="thread">
+          <div class="card">
+            <div class="hd"><span class="bot"></span><b>github-actions</b> bot</div>
+            <div class="bd">
+              <p><b>🟠 MAJOR · Security: Client IP comes from a header anyone can set</b></p>
+              <p data-s="4">A client can send a new <code>X-Forwarded-For</code> on every request and never hit the limit. Use <code>req.ip</code> and set <code>trust proxy</code> to your proxy.</p>
+              <div class="sugg" data-s="4">
+                <div class="t">Suggested change</div>
+                <div class="diff"><div class="d">-  const ip = req.headers['x-forwarded-for'] || req.ip;</div><div class="a">+  const ip = req.ip;</div></div>
+              </div>
+            </div>
+          </div>
+          <div class="card" data-s="5">
+            <div class="hd"><span class="me"></span><b>you</b></div>
+            <div class="bd"><p>We sit behind a load balancer, so the header is trusted.</p></div>
+          </div>
+          <div class="card" data-s="5">
+            <div class="hd"><span class="bot"></span><b>github-actions</b> bot</div>
+            <div class="bd">
+              <p>Still a problem: the app also listens on <code>:8080</code> directly (<code>docker-compose.yml:14</code>), so anyone who reaches that port can set the header. Use <code>req.ip</code> with <code>trust proxy</code> set to the load balancer's range.</p>
+              <div class="tracked"><b>Tracked 1 new finding:</b> 🟡 <code>f9c2e1a0</code> Port 8080 is published to the host (line 14)</div>
+            </div>
+          </div>
+          <div class="ev" data-s="6">2 earlier replies · the bot tracked 🟡 <code>f9c2e1a0</code> Port 8080 is published to the host</div>
+          <div class="ev" data-s="6">You pushed <code>e4f5a6b</code> · Use req.ip behind a trusted proxy</div>
+          <div class="card" data-s="6">
+            <div class="hd"><span class="bot"></span><b>github-actions</b> bot</div>
+            <div class="bd"><p>✅ Addressed in <code>e4f5a6b</code>: the limiter keys on <code>req.ip</code> and <code>trust proxy</code> is set.</p></div>
+          </div>
+        </div>
+        <div class="resolved" data-s="6">✓ Thread resolved by the bot</div>
+      </div>
+
+    </div>
+
+    <div class="side">
+      <div>
+        <h4>Workflow run</h4>
+        <div class="job"><span class="dot" id="j-gate"></span><span>gate</span><span class="st" id="s-gate"></span></div>
+        <div class="job"><span class="dot" id="j-checks"></span><span>checks</span><span class="st" id="s-checks"></span></div>
+        <div class="job"><span class="dot" id="j-review"></span><span>review</span><span class="st" id="s-review"></span></div>
+        <div class="job"><span class="dot" id="j-chat"></span><span>chat</span><span class="st" id="s-chat"></span></div>
+      </div>
+      <div>
+        <h4>PR Reviewer check</h4>
+        <div class="chk" id="chk"></div>
+      </div>
+      <div class="note" id="sidenote"></div>
+    </div>
+  </div>
+
+<script>
+  const STEPS = [
+    { t: 'Open a pull request', d: 'The gate job reacts and starts the run. The walkthrough comment shows the review is in progress.',
+      jobs: { gate: ['done', 'reacted'], checks: ['run', 'running'], review: ['', 'queued'], chat: ['skip', 'skipped'] },
+      chk: ['', 'Waiting for the review'], note: 'Triggers: opened, ready for review, every push, or a /review comment.' },
+    { t: 'Tests and linters run on the PR code', d: 'The checks job runs your tests, linters and scanners with no secrets, then hands the results to the review.',
+      jobs: { gate: ['done', 'done'], checks: ['done', '4 passed'], review: ['run', 'running'], chat: ['skip', 'skipped'] },
+      chk: ['', 'Waiting for the review'], note: 'Commands are detected for npm, Python, Go, Rust, Maven and Gradle, or set in .github/pr-review.json.' },
+    { t: 'The walkthrough', d: 'One comment, edited in place on every run: summary, changes, effort, pre-merge checks and the findings count.',
+      jobs: { gate: ['done', 'done'], checks: ['done', '4 passed'], review: ['done', '2 findings'], chat: ['skip', 'skipped'] },
+      chk: ['bad', '❌ Failing: 1 major finding open'], note: 'block_on_severity: major keeps the check red while a major finding is open.' },
+    { t: 'Inline findings with one-click fixes', d: 'Each finding sits on the changed line with a severity, a category and, when the fix is exact, a suggestion.',
+      jobs: { gate: ['done', 'done'], checks: ['done', '4 passed'], review: ['done', '2 findings'], chat: ['skip', 'skipped'] },
+      chk: ['bad', '❌ Failing: 1 major finding open'], note: 'Any model: Claude through your subscription, or any OpenRouter model with model=vendor/name.' },
+    { t: 'Reply, and the bot re-checks the code', d: 'It answers in the thread, verdict first. A new problem it spots gets its own tracked finding.',
+      jobs: { gate: ['done', 'done'], checks: ['skip', 'skipped'], review: ['skip', 'skipped'], chat: ['done', 'replied'] },
+      chk: ['bad', '❌ Failing: 1 major finding open'], note: 'Chat runs in its own job, so it never waits behind a review.' },
+    { t: 'Push a fix, and the bot closes the thread', d: 'Only the new commits are reviewed. Fixed findings get an "Addressed in" reply and are resolved.',
+      jobs: { gate: ['done', 'done'], checks: ['done', '4 passed'], review: ['done', '1 resolved'], chat: ['skip', 'skipped'] },
+      chk: ['ok', '✅ Passing: 1 minor finding open'], note: 'Or comment /fix and the bot commits the fixes for you.' },
+  ];
+  const step = Math.min(STEPS.length, Math.max(1, parseInt(location.hash.slice(1), 10) || 1));
+  const s = STEPS[step - 1];
+  document.getElementById('n').textContent = step + ' / ' + STEPS.length;
+  document.getElementById('t').textContent = s.t;
+  document.getElementById('d').textContent = s.d;
+  for (const [job, [state, label]] of Object.entries(s.jobs)) {
+    document.getElementById('j-' + job).className = 'dot ' + state;
+    document.getElementById('s-' + job).textContent = label;
+  }
+  const chk = document.getElementById('chk');
+  chk.className = 'chk ' + s.chk[0];
+  chk.textContent = s.chk[1];
+  document.getElementById('sidenote').textContent = s.note;
+  document.querySelectorAll('[data-s]').forEach((el) => {
+    const [a, b = a] = el.dataset.s.split('-').map(Number);
+    el.hidden = step < a || step > b;
+  });
+</script>
+</body>
+</html>
