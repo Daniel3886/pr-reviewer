@@ -27,7 +27,7 @@ Pull request review in the style of CodeRabbit. You pick the model.
 The bot adds an eyes reaction to the trigger and posts two things:
 
 1. **A walkthrough comment**, pinned to the top of the PR conversation. It is edited in place on every run rather than posted again. It shows:
-   - a status line ("Review in progress", then "Reviewed `abc1234`")
+   - a status line ("Review in progress", then "✅ Reviewed `abc1234`")
    - a summary and a **Changes** table that groups the files into cohorts
    - optionally, a Mermaid **sequence diagram** of the main runtime flow (off by default; set `walkthrough.sequence_diagram` to `true`)
    - an **estimated review effort** score from 1 to 5
@@ -51,8 +51,8 @@ Each finding gets a stable id, and the walkthrough remembers it along with its r
 
 - Threads you resolved by hand close their findings.
 - The model is shown the findings that are still open, and told not to report them again. As a backstop, a new finding in the same file, within 5 lines of an open one, with a similar title, is dropped.
-- The model lists which open findings the new code fixes. The bot replies `Addressed in abc1234: …` in each of those threads and resolves it.
-- The walkthrough shows `Open across all runs: N · M resolved`.
+- The model lists which open findings the new code fixes. The bot replies `✅ Addressed in abc1234: …` in each of those threads and resolves it.
+- The walkthrough shows `Open across all runs: N · ✅ M resolved`.
 
 In chat, if the bot re-checks the code and agrees the point is fixed or wrong, it resolves the thread itself. A developer simply disagreeing isn't enough. `/review resolve` closes every open thread the bot started.
 
@@ -77,14 +77,14 @@ Every review publishes a GitHub check named **PR Reviewer**. In branch protectio
 | Mode | When the check fails |
 |---|---|
 | `off` | Not evaluated |
-| `warning` | Shown as **Warning** in the walkthrough, and the check run is **neutral** (doesn't block) |
-| `error` | Shown as **Fail**, and the check run **fails** |
+| `warning` | ⚠️ in the walkthrough, and the check run is **neutral** (doesn't block) |
+| `error` | ❌, and the check run **fails** |
 
 `block_on_severity` (`none`, `critical`, `major` or `minor`) also fails the check while open findings of that severity or worse remain. Fixing them, or resolving their threads, clears the check on the next run.
 
 ## Security architecture review
 
-Besides line-level findings, the model gives a design-level security view of the whole PR. It appears in the walkthrough as a collapsible **Security architecture risk: High** section with:
+Besides line-level findings, the model gives a design-level security view of the whole PR. It appears in the walkthrough as a collapsible **Security architecture risk: 🟠 High** section with:
 - a summary of the trust boundaries the PR touches
 - concerns, each marked _observed_ (seen in the code) or _inferred_ (reasoning about deployment or use)
 - the blast radius
@@ -116,7 +116,7 @@ The tools run as Docker images on the runner. A tool that isn't available is sho
 
 `/fix` in the PR conversation fixes every open finding. `/fix f1a2b3c4 f5d6e7f8` fixes only those finding ids, and `/fix` as a reply inside a finding's thread fixes just that one. Claude edits the PR branch, then the bot commits as `github-actions[bot]` and pushes. It then:
 
-- replies `Addressed in <sha>` in each fixed thread and resolves it
+- replies `✅ Addressed in <sha>` in each fixed thread and resolves it
 - posts a summary of what was fixed and what was skipped, with reasons (a wrong finding, or one that needs a human decision)
 
 Limits and safety:

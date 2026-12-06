@@ -31,9 +31,9 @@ test('evaluate: conclusions and severity gate', () => {
   assert.equal(evaluate({ checks: [], openFindings: open, blockOn: 'none' }).rows.length, 0);
 });
 
-test('premergeSection marks failed warnings as Warning', () => {
+test('premergeSection marks failed warnings with ⚠️', () => {
   const s = premergeSection(evaluate({ checks: [{ name: 'description', mode: 'warning' }], verdicts: [{ name: 'description', status: 'fail', explanation: 'Empty | body' }] })).join('\n');
-  assert.match(s, /\| Warning \| description \| warning \| Empty \\\| body \|/);
+  assert.match(s, /\| ⚠️ \| description \| warning \| Empty \\\| body \|/);
 });
 
 test('publishCheck falls back to a commit status for personal tokens', async () => {
@@ -73,5 +73,5 @@ test('tools skip cleanly when their binary is missing', async () => {
   const r = await runChecks(plan, process.cwd());
   assert.deepEqual([r.results[0].phase, r.results[0].skipped, r.results[0].output], ['tool', true, 'fake is not installed']);
   assert.equal(parseChecksFile(JSON.stringify(r)).results[0].phase, 'tool');
-  assert.match(checksSection(r).join('\n'), /\| fake \(tool\) \|.*\| skipped/);
+  assert.match(checksSection(r).join('\n'), /– \| fake \(tool\)/);
 });

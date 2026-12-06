@@ -145,7 +145,7 @@ export async function resolveFindings({ gh, repo, number, state, resolutions, th
     done.push(f);
     const t = f.commentId ? threads?.get(f.commentId) : null;
     if (!t || t.isResolved) continue;
-    await gh.replyToReviewComment(repo, number, f.commentId, `Addressed in \`${sha.slice(0, 7)}\`${reason ? `: ${reason}` : '.'}`).catch(() => {});
+    await gh.replyToReviewComment(repo, number, f.commentId, `✅ Addressed in \`${sha.slice(0, 7)}\`${reason ? `: ${reason}` : '.'}`).catch(() => {});
     await resolveThread(gh, t.threadId).catch(() => {});
   }
   return done;
