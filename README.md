@@ -227,7 +227,7 @@ gh secret set OPENROUTER_API_KEY -R owner/repo        # optional
 
 You can also skip the installer: copy [`examples/pr-review.yml`](examples/pr-review.yml) to `.github/workflows/pr-review.yml` in your repo and set the secrets as above. Only the secrets you set are used. The workflow passes both Claude secrets, and an empty one is ignored.
 
-**Running your own copy (optional).** To pin to code you control, fork or copy this repo and point the workflow at it: `./scripts/install.sh owner/repo you/pr-reviewer` (uses `@v1`) or `you/pr-reviewer@main` for another ref. A copy needs that tag or branch to exist. A private copy only works for repos in the same account, after you allow it under *Settings → Actions → General → Access*.
+**Running your own copy (optional).** To pin to code you control, fork or copy this repo and point the workflow at it: `./scripts/install.sh owner/repo you/pr-reviewer` uses your copy's `main` branch, and `you/pr-reviewer@v2` uses a tag or branch you name. A private copy only works for repos in the same account, after you allow it under *Settings → Actions → General → Access*.
 
 ### Action inputs
 

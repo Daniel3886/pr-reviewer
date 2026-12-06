@@ -8,16 +8,18 @@
 #   repo secrets from this shell's environment if they are set (nothing is
 #   printed or written to disk). Export them in the same terminal first.
 #
-# action-repo defaults to Daniel3886/pr-reviewer and the ref to v1. Pass your own
-# copy (e.g. you/pr-reviewer or you/pr-reviewer@main) to run that instead.
+# action-repo defaults to Daniel3886/pr-reviewer at v1. Pass your own copy to run
+# that instead: you/pr-reviewer uses its main branch, you/pr-reviewer@v2 a ref.
 # Needs the GitHub CLI, logged in (gh auth login).
 set -euo pipefail
 
 TARGET="${1:?usage: install.sh owner/repo [action-repo[@ref]]}"
 ACTION="${2:-Daniel3886/pr-reviewer}"
 ACTION_REPO="${ACTION%@*}"
-ACTION_REF="v1"
-[[ "$ACTION" == *@* ]] && ACTION_REF="${ACTION##*@}"
+# The published action is pinned to v1; your own copy defaults to main, which it always has.
+if [[ "$ACTION" == *@* ]]; then ACTION_REF="${ACTION##*@}"
+elif [[ "$ACTION_REPO" == "Daniel3886/pr-reviewer" ]]; then ACTION_REF="v1"
+else ACTION_REF="main"; fi
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 BRANCH="pr-review-setup"
 PATH_IN_REPO=".github/workflows/pr-review.yml"
@@ -51,7 +53,10 @@ fi
 set_secret() {
   local name="$1"
   if [[ -n "${!name:-}" ]]; then
-    printf '%s' "${!name}" | gh secret set "$name" -R "$TARGET"
+    if ! printf '%s' "${!name}" | gh secret set "$name" -R "$TARGET"; then
+      echo "Failed to set the $name secret on $TARGET (you need admin access to the repo)." >&2
+      exit 1
+    fi
     return 0
   fi
   return 1
