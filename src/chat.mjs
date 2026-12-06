@@ -10,7 +10,7 @@ import { loadConfig } from './config.mjs';
 import { redactText } from './format.mjs';
 import { runModel } from './model.mjs';
 import { loadPr } from './review.mjs';
-import { loadThreads, openFindings, resolveThread } from './findings.mjs';
+import { loadThreads, mergeFindings, openFindings, resolveThread } from './findings.mjs';
 import { MAX_CHAT_FINDINGS, trackChatFindings, withTrackedLine } from './chat-findings.mjs';
 import { parseDiff } from './diff.mjs';
 import { refreshOpenBlock } from './walkthrough.mjs';
@@ -149,7 +149,7 @@ export async function runChat({ gh, repo, number, kind, reviewCommentId, questio
     const { added, issue } = await addLearning(gh, repo, botLogins, output.learning, `#${number}${asker ? `, ${asker}` : ''}`).catch(() => ({ added: false }));
     if (added) {
       learned = output.learning.trim();
-      body = body.replace(/\n\n<sub>/, `\n\n📝 Learned for future reviews: _${learned}_${issue?.html_url ? ` ([edit](${issue.html_url}))` : ''}\n\n<sub>`);
+      body = body.replace(/\n\n<sub>/, () => `\n\n📝 Learned for future reviews: _${learned}_${issue?.html_url ? ` ([edit](${issue.html_url}))` : ''}\n\n<sub>`);
     }
   }
 
@@ -189,9 +189,16 @@ export async function runChat({ gh, repo, number, kind, reviewCommentId, questio
     }
 
     // Save the state and redraw the walkthrough's totals and "Raised in discussion" list.
+    // A review may have rewritten the walkthrough while the model was answering, so
+    // start from the latest copy and fold this reply's changes into it.
     if (stateChanged && wt) {
-      const next = redactText(refreshOpenBlock(wt.body, state), secrets);
-      await gh.updateComment(repo, wt.id, embedState(next, state)).catch((e) => onStatus(`Could not update the walkthrough: ${e.message}`));
+      const latest = await findWalkthrough(gh, repo, number, botLogins).catch(() => null);
+      const current = latest?.comment || wt;
+      const merged = mergeFindings(latest?.comment ? latest.state : state, state);
+      // A first review still in progress has no totals yet; its final write merges this state in.
+      const inProgress = !current.body.includes('### Summary');
+      const visible = inProgress ? current.body : redactText(refreshOpenBlock(current.body, merged), secrets);
+      await gh.updateComment(repo, current.id, embedState(visible, merged)).catch((e) => onStatus(`Could not update the walkthrough: ${e.message}`));
     }
   }
   return { body, output, root, resolved, resolvedThread, learned, tracked };

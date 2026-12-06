@@ -5,7 +5,7 @@ import { resolveModel } from './command.mjs';
 import { DEFAULT_IGNORE, loadConfig } from './config.mjs';
 import { annotateDiff, filterDiff, parseDiff, relocate, touchesAdded } from './diff.mjs';
 import { buildReview, normalizeFindings, redactSecrets, redactText } from './format.mjs';
-import { attachCommentIds, dedupe, findingId, loadThreads, openFindings, resolveFindings, storeFindings, syncResolvedByHumans } from './findings.mjs';
+import { attachCommentIds, dedupe, findingId, mergeFindings, loadThreads, openFindings, resolveFindings, storeFindings, syncResolvedByHumans } from './findings.mjs';
 import { loadGuidelines } from './guidelines.mjs';
 import { loadLearnings } from './learnings.mjs';
 import { checksToEvaluate, evaluate, publishCheck } from './premerge.mjs';
@@ -205,6 +205,12 @@ export async function runReview({ gh, repo, number, modelName, focus, full = fal
       openFindings: openFindings(nextState),
       blockOn: config.pre_merge_checks.block_on_severity,
     });
+
+    // Chat replies may have tracked or resolved findings while this review ran.
+    if (post) {
+      const latest = await findWalkthrough(gh, repo, number, botLogins).catch(() => null);
+      if (latest?.comment?.id === wt.id) mergeFindings(nextState, latest.state);
+    }
 
     const walkthrough = redactText(renderWalkthrough({
       review, findings: built.findings, modelLabel: resolved.label, modelId: resolved.model, backend: resolved.backend,

@@ -17,6 +17,7 @@ import { redactText } from './format.mjs';
 import { runModel } from './model.mjs';
 import { loadPr } from './review.mjs';
 import { embedState, findWalkthrough } from './state.mjs';
+import { refreshOpenBlock } from './walkthrough.mjs';
 
 const BOT_NAME = 'github-actions[bot]';
 const BOT_EMAIL = '41898282+github-actions[bot]@users.noreply.github.com';
@@ -173,7 +174,7 @@ export async function runFix({ gh, repo, number, ids = [], modelName, repoDir, e
   // Close the fixed findings and their threads.
   const threads = await loadThreads(gh, repo, number).catch(() => new Map());
   await resolveFindings({ gh, repo, number, state, threads, sha, resolutions: fixed.map((f) => ({ id: f.id, reason: f.note })) });
-  if (wt) await gh.updateComment(repo, wt.id, embedState(wt.body, state)).catch(() => {});
+  if (wt) await gh.updateComment(repo, wt.id, embedState(refreshOpenBlock(wt.body, state), state)).catch(() => {});
 
   const lines = [
     `🔧 Pushed \`${sha.slice(0, 7)}\` to \`${pr.head}\`: ${output.summary}`,

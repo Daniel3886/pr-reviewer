@@ -59,6 +59,20 @@ export async function attachCommentIds(gh, repo, number, posted, findings) {
   }
 }
 
+// Another job (a review, a chat reply) may have saved the walkthrough state while this one
+// ran. Folds `other` into `target`: findings target doesn't know yet are added, and a
+// finding other has resolved stays resolved. Returns target.
+export function mergeFindings(target, other) {
+  const byId = new Map((target.findings || []).map((f) => [f.id, f]));
+  for (const f of other?.findings || []) {
+    const mine = byId.get(f.id);
+    if (!mine) byId.set(f.id, { ...f });
+    else if (mine.status === 'open' && f.status === 'resolved') Object.assign(mine, { status: 'resolved', resolvedBy: f.resolvedBy, resolvedSha: f.resolvedSha });
+  }
+  target.findings = [...byId.values()].slice(-MAX_STORED);
+  return target;
+}
+
 export function openFindings(state) {
   return (state?.findings || []).filter((f) => f.status === 'open');
 }

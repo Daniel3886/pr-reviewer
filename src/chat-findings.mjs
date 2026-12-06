@@ -48,6 +48,6 @@ export function withTrackedLine(body, tracked) {
   });
   const line = `📌 Tracked ${tracked.length} new finding${tracked.length === 1 ? '' : 's'}: ${items.join(' · ')}`;
   return /\n\n<sub>[^\n]*<\/sub>$/.test(body)
-    ? body.replace(/\n\n(<sub>[^\n]*<\/sub>)$/, `\n\n${line}\n\n$1`)
+    ? body.replace(/\n\n(<sub>[^\n]*<\/sub>)$/, (_, sub) => `\n\n${line}\n\n${sub}`)
     : `${body}\n\n${line}`;
 }

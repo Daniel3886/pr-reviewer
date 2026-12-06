@@ -20,6 +20,7 @@ import { runChat } from './chat.mjs';
 import { resolveAllThreads } from './findings.mjs';
 import { parseFixIds, runFix } from './fix.mjs';
 import { embedState, findWalkthrough } from './state.mjs';
+import { refreshOpenBlock } from './walkthrough.mjs';
 import { runReview } from './review.mjs';
 
 const ACTIONS_BOT = 'github-actions[bot]';
@@ -146,7 +147,7 @@ async function actionResolve() {
   const botLogins = [ACTIONS_BOT];
   const { comment, state } = await findWalkthrough(gh, repo, number, botLogins);
   const n = await resolveAllThreads({ gh, repo, number, state, botLogins });
-  if (comment) await gh.updateComment(repo, comment.id, embedState(comment.body, state));
+  if (comment) await gh.updateComment(repo, comment.id, embedState(refreshOpenBlock(comment.body, state), state));
   console.log(`Resolved ${n} thread(s)`);
   if (env.COMMENT_ID) await gh.react(repo, env.COMMENT_ID, '+1');
 }

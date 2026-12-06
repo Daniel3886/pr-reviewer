@@ -199,3 +199,29 @@ test('refreshOpenBlock upgrades a walkthrough written before the markers existed
   assert.match(out, /<!-- open:start -->\n\*\*Open across all runs:\*\* 1 \(🟡 1\)/);
   assert.equal(refreshOpenBlock(out, state), out);
 });
+
+test('chat folds its findings into a walkthrough a review rewrote meanwhile, and keeps $ in titles', async () => {
+  const gh = trackingGh();
+  const first = gh.listIssueComments;
+  let calls = 0;
+  // The review finishes while the model is answering: the second read sees a newer state with a finding chat never saw.
+  gh.listIssueComments = async () => {
+    calls++;
+    const [c] = await first();
+    if (calls === 1) return [c];
+    const s = parseState(c.body);
+    s.reviewedSha = 'h2';
+    s.findings.push({ id: 'f0000000a', path: 'z.js', line: 1, title: 'from the review', severity: 'minor', category: 'bug', status: 'open', sha: 'h2' });
+    return [{ ...c, body: embedState(c.body.replace('Adds y.', 'Adds y and z.'), s) }];
+  };
+  const model = async () => ({ output: { reply: 'Yes.', new_findings: [{ ...NEW, title: 'Total shows $1 and $&' }] }, usage: {} });
+  await runChat({ gh, repo: 'o/r', number: 5, kind: 'thread', reviewCommentId: 101, repoDir: '/tmp', env: {}, botLogins: [BOT], post: true, modelRunner: model, modelName: 'haiku' });
+  const update = gh.log.filter((l) => l[0] === 'update').at(-1)[2];
+  const saved = parseState(update);
+  assert.equal(saved.reviewedSha, 'h2');
+  assert.ok(saved.findings.some((f) => f.id === 'f0000000a'));
+  assert.ok(saved.findings.some((f) => f.source === 'chat'));
+  assert.match(update, /Adds y and z\./);
+  assert.match(update, /\*\*Open across all runs:\*\* 3/);
+  assert.match(gh.log.find((l) => l[0] === 'reply')[2], /Total shows \$1 and \$& \(line 7\)/);
+});
