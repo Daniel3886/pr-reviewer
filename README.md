@@ -41,7 +41,8 @@ The walkthrough also stores the bot's memory for the PR as a hidden state block.
 ## Automatic and incremental reviews
 
 - **Triggers:** `pull_request` events `opened`, `reopened`, `ready_for_review` and `synchronize`.
-- **Skipped:** drafts (unless `auto_review.drafts` is true), PRs from forks (their workflows get no secrets, so a maintainer comments `/review`), authors in `auto_review.ignore_authors` (Dependabot and Renovate by default), titles containing `[skip review]`, and PRs paused with `/review pause`.
+- **Who:** only PRs whose author is `OWNER`, `MEMBER` or `COLLABORATOR` (the gate's `allowed_associations`) are reviewed automatically. For anyone else, a maintainer comments `/review`.
+- **Skipped:** drafts (unless `auto_review.drafts` is true), PRs from forks (their workflows get no secrets, so a maintainer comments `/review`), authors in `auto_review.ignore_authors` (Dependabot and Renovate by default), titles containing `[skip review]` or `[no review]`, commits already reviewed, and PRs paused with `/review pause`.
 - **Incremental:** the walkthrough remembers the last reviewed commit. Later runs send the model only the diff since that commit and keep only findings that touch lines added in it, so old findings are not repeated. The summary and walkthrough still cover the whole PR. After a force-push that rewrites history, the next run reviews the whole PR. `/review full` does that on demand.
 
 ## No repeats, automatic resolving
@@ -144,6 +145,8 @@ The bot remembers your team's conventions and applies them to every later review
 | Review thread started by the bot | Any reply | In the same thread |
 | Any line in the diff | A new review comment starting with `/ask` | In that thread |
 
+On PRs from forks, only `/ask` in the PR conversation works. GitHub gives workflows no secrets for review-comment events on fork PRs, so the bot ignores replies in its threads and `/ask` review comments there.
+
 The model sees the thread, the diff hunk, the PR diff, and its own earlier walkthrough summary. With Claude models it can also open any file in the repo. Chat uses `chat_model` from the config if set, otherwise `default_model`. Replies run in their own job, so they don't wait behind a running review.
 
 ## What the reviewer checks
@@ -176,18 +179,74 @@ gate ──▶ checks ──▶ review
 
 ## Setup
 
-1. **Publish this repo** to GitHub, e.g. `you/pr-reviewer`. A public repo is simplest. A private one only works for repos in the same account, after you allow it under *Settings → Actions → General → Access*.
-2. **Get a Claude token:** run `claude setup-token` and copy the token it prints.
-3. **Optional:** get an OpenRouter key for non-Claude models.
-4. **Enable it on a repo:**
-   ```bash
-   export CLAUDE_CODE_OAUTH_TOKEN=...   # from step 2
-   export OPENROUTER_API_KEY=...        # optional
-   ./scripts/install.sh owner/repo you/pr-reviewer
-   ```
-   This opens a PR that adds `.github/workflows/pr-review.yml` and sets the repo secrets. Merge it, then comment `/review` on any PR.
+You use the published action, `Daniel3886/pr-reviewer@v1`, straight from your workflow. There is nothing to host. The installer adds the workflow to your repo and stores your keys as repo secrets.
 
-   To set it up by hand instead, copy [`examples/pr-review.yml`](examples/pr-review.yml), replace `__ACTION_REPO__`, and add the secrets with `gh secret set`.
+**Before you start**
+
+- The GitHub CLI, logged in: `gh auth login`. You need admin rights on the repo you want reviewed, to set its secrets.
+- For Claude models, one of:
+  - a Claude Pro/Max plan and [Claude Code](https://docs.anthropic.com/en/docs/claude-code) installed, for `claude setup-token`, or
+  - an Anthropic API key (pay per token).
+- Optional: an [OpenRouter](https://openrouter.ai) key, for non-Claude models.
+
+**Steps.** Run all of these in **one terminal window**:
+
+1. Clone this repo, which has the installer and the example workflow:
+   ```bash
+   git clone https://github.com/Daniel3886/pr-reviewer.git
+   cd pr-reviewer
+   ```
+2. Get a Claude token. This prints a long-lived token. Copy it:
+   ```bash
+   claude setup-token
+   ```
+3. Put your keys in this shell's environment. Use the OAuth token **or** an API key:
+   ```bash
+   export CLAUDE_CODE_OAUTH_TOKEN=...   # the token from step 2
+   # or: export ANTHROPIC_API_KEY=sk-ant-...
+   export OPENROUTER_API_KEY=...        # optional
+   ```
+   `export` only reaches commands started from the same terminal session. If you run the installer from another window, a new tab or a fresh shell, it can't see the token and won't set the secret.
+4. Run the installer, with the repo you want reviewed:
+   ```bash
+   ./scripts/install.sh owner/repo
+   ```
+   It opens a PR on `owner/repo` that adds `.github/workflows/pr-review.yml`, and sets `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` and `OPENROUTER_API_KEY` as repo secrets for each one that is set in your shell. If no Claude secret was set, it says so and prints the command to add one.
+5. Check that the secrets exist (values are never shown):
+   ```bash
+   gh secret list -R owner/repo
+   ```
+6. Merge the PR it opened. New PRs are reviewed automatically, and you can comment `/review` on any PR.
+
+**Setting the secret by hand.** If you'd rather not export anything, `gh secret set` prompts for the value and stores it directly:
+
+```bash
+gh secret set CLAUDE_CODE_OAUTH_TOKEN -R owner/repo   # or ANTHROPIC_API_KEY
+gh secret set OPENROUTER_API_KEY -R owner/repo        # optional
+```
+
+You can also skip the installer: copy [`examples/pr-review.yml`](examples/pr-review.yml) to `.github/workflows/pr-review.yml` in your repo and set the secrets as above. Only the secrets you set are used. The workflow passes both Claude secrets, and an empty one is ignored.
+
+**Running your own copy (optional).** To pin to code you control, fork or copy this repo and point the workflow at it: `./scripts/install.sh owner/repo you/pr-reviewer` uses your copy's `main` branch, and `you/pr-reviewer@v2` uses a tag or branch you name. A private copy only works for repos in the same account, after you allow it under *Settings → Actions → General → Access*.
+
+### Action inputs
+
+The example workflow already wires these up. Change them only if you need to.
+
+| Action | Input | Default | What it does |
+|---|---|---|---|
+| `pr-reviewer` | `claude_code_oauth_token` | | Token from `claude setup-token` (your Pro/Max plan) |
+| `pr-reviewer` | `anthropic_api_key` | | Alternative to the OAuth token, billed per token |
+| `pr-reviewer` | `openrouter_api_key` | | Needed only for non-Claude models |
+| `pr-reviewer` | `github_token` | `github.token` | Token used to read the PR and post the review |
+| `pr-reviewer` | `claude_code_version` | `latest` | npm version of `@anthropic-ai/claude-code` to install if it isn't already on the runner |
+| `pr-reviewer/gate` | `trigger` | `/review` | Comment prefix for review commands. A custom value replaces `/review` in `/review`, `/review pause` and the rest. `/ask`, `/learn` and `/fix` keep their names. The bot's help text still shows `/review` |
+| `pr-reviewer/gate` | `allowed_associations` | `OWNER,MEMBER,COLLABORATOR` | Who can run commands and whose PRs get automatic reviews |
+| `pr-reviewer/gate` | `github_token` | `github.token` | Token used to read config and state, react, and edit the walkthrough |
+| `pr-reviewer/checks` | `pr_number` | | The PR to run checks on |
+| `pr-reviewer/checks` | `github_token` | `github.token` | Read-only token, used only before any PR code runs |
+
+The rest of the inputs (`action`, `pr_number`, `model`, `focus`, `full`, `comment_id`, `review_comment_id`) carry the gate's outputs.
 
 ## Per-repo config (optional)
 
@@ -201,7 +260,12 @@ Add `.github/pr-review.json` on the repo's **default branch** ([full example](ex
   "instructions": "House rules the reviewer should apply.",
   "guideline_files": ["CLAUDE.md", "AGENTS.md"],
   "auto_review": { "enabled": true, "drafts": false, "incremental": true, "base_branches": [], "ignore_authors": ["dependabot[bot]"] },
-  "walkthrough": { "sequence_diagram": false, "effort": true, "linked_issues": true, "suggested_labels": true, "auto_apply_labels": false },
+  "walkthrough": { "changed_files": true, "sequence_diagram": false, "effort": true, "linked_issues": true, "suggested_labels": true, "auto_apply_labels": false },
+  "pre_merge_checks": { "description": "warning", "block_on_severity": "major" },
+  "security_review": "auto",
+  "tools": { "semgrep": false },
+  "learnings": { "enabled": true },
+  "fix": { "enabled": true, "model": "opus" },
   "checks": {
     "setup": ["npm ci"],
     "commands": [
@@ -213,10 +277,31 @@ Add `.github/pr-review.json` on the repo's **default branch** ([full example](ex
 }
 ```
 
-- `checks`: `true` (the default) auto-detects commands, `false` turns checks off, and an object sets the exact commands.
-- `guideline_files`: which agent instruction files to load. `[]` turns this off.
 - Config and guideline files are read from the **base** branch, so a PR can't change its own review rules.
 - Lockfiles, build output, minified files and images are always skipped.
+
+Every key is optional:
+
+| Key | Default | What it does |
+|---|---|---|
+| `default_model` | `"sonnet"` | Model for reviews when the comment doesn't name one |
+| `chat_model` | `default_model` | Model for `/ask` and thread replies |
+| `models` | `{}` | Aliases, e.g. `"deep": "opus"`, usable as `/review model=deep` |
+| `ignore` | `[]` | Glob patterns of files to leave out of the review |
+| `instructions` | `""` | House rules added to every review |
+| `guideline_files` | `["CLAUDE.md", "AGENTS.md"]` | Agent instruction files to load. `[]` turns this off |
+| `max_turns` | `40` | Most agent turns a Claude review may take. Chat uses at most 25, `/fix` at least 50 |
+| `max_diff_chars` | `300000` | The diff is cut at this many characters |
+| `max_context_chars` | `200000` | How much changed-file content OpenRouter models get |
+| `max_guidelines_chars` | `40000` | Total size of the guideline files passed in |
+| `checks` | `true` | `true` auto-detects commands, `false` turns checks off, an object sets the exact commands |
+| `auto_review` | see above | `enabled`, `drafts`, `incremental`, `base_branches` (globs, empty means all), `ignore_authors` |
+| `walkthrough` | see above | Sections: `changed_files` (the Changes table), `sequence_diagram`, `effort`, `linked_issues`, `suggested_labels`, and `auto_apply_labels` to apply the suggested labels |
+| `pre_merge_checks` | see [Pre-merge checks](#pre-merge-checks) | `description`, `linked_issues`, `custom`, `block_on_severity` |
+| `security_review` | `"auto"` | `auto`, `always` or `off` (see [Security architecture review](#security-architecture-review)) |
+| `tools` | all `true` | Turn off `hadolint`, `actionlint`, `shellcheck`, `gitleaks` or `semgrep` one by one |
+| `learnings` | `{ "enabled": true, "max_chars": 8000 }` | Learned rules, and how many characters of them each review gets |
+| `fix` | `{ "enabled": true }` | `/fix`. `"model"` picks its model when the comment doesn't name one (otherwise `default_model`). Only `"enabled": false` turns it off |
 
 ## Try it locally
 
@@ -230,7 +315,7 @@ This uses your `gh` login and your local `claude` login. `--run-checks` runs the
 
 ## Security model
 
-- Only commenters who are `OWNER`, `MEMBER` or `COLLABORATOR` can trigger a review. Set this with `allowed_associations` on the gate action.
+- Only commenters who are `OWNER`, `MEMBER` or `COLLABORATOR` can run commands or chat, and only PRs by them are reviewed automatically. Set this with `allowed_associations` on the gate action.
 - Only the `fix` job can write to the repo (`contents: write`). See [`/fix`](#fix) for how it is locked down.
 - PR code runs **only** in the `checks` job. That job has no secrets and a read-only token, and the environment of the command step is scrubbed. Its output reaches the review job only as size-limited data.
 - In the review job, Claude Code has read-only tools only (`Read`, `Grep`, `Glob`). The PR's `.claude/settings*.json`, `.mcp.json` and auto-loaded `CLAUDE.md` are ignored (`--setting-sources user --strict-mcp-config`). The base-branch copies of the guideline files are passed in explicitly instead.
@@ -249,4 +334,4 @@ No dependencies. Needs Node 20+.
 
 Every PR merged into `main` publishes a release (`.github/workflows/release.yml`). The PR title picks the version bump: `feat:` is a minor release, `feat!:` or `BREAKING CHANGE` is a major one, and anything else is a patch. The first paragraph of the PR description becomes the release notes.
 
-The major tag (`v1`) always points at the latest `v1.x.y`, so you can use `Daniel3886/pr-reviewer@v1` (and `/gate@v1`, `/checks@v1`) in your workflow instead of `@main` to get fixes without picking up a future breaking release.
+The major tag (`v1`) always points at the latest `v1.x.y`. The example workflow and the installer use `Daniel3886/pr-reviewer@v1` (and `/gate@v1`, `/checks@v1`), so you get fixes without picking up a future breaking release. Pin a full version such as `@v1.0.1` to stop updates altogether.
