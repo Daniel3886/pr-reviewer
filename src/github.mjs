@@ -1,5 +1,6 @@
 // Minimal GitHub REST + GraphQL client (no dependencies).
 import { scrubMentions } from './format.mjs';
+import { fitPayload } from './limits.mjs';
 
 export class GitHub {
   constructor(token, apiUrl = 'https://api.github.com') {
@@ -18,8 +19,9 @@ export class GitHub {
         'User-Agent': 'pr-reviewer',
         ...(body ? { 'Content-Type': 'application/json' } : {}),
       },
-      // Nothing the bot writes may @mention anyone (see noMentions).
-      body: body ? JSON.stringify(path === '/graphql' ? body : scrubMentions(body)) : undefined,
+      // Nothing the bot writes may @mention anyone (see noMentions), and no body
+      // may exceed GitHub's size limit (see fitBody).
+      body: body ? JSON.stringify(path === '/graphql' ? body : fitPayload(scrubMentions(body))) : undefined,
     });
     if (!res.ok) {
       const text = await res.text();
