@@ -49,14 +49,14 @@ export function evaluate({ checks, verdicts = [], openFindings = [], blockOn = '
   return { rows, conclusion };
 }
 
-const RESULT = { pass: 'Pass', fail: 'Fail', inconclusive: 'Unclear' };
+const ICON = { pass: '✅', fail: '❌', inconclusive: '❔' };
 
 export function premergeSection(result) {
   if (!result?.rows.length) return [];
-  const lines = ['### Pre-merge checks', '', '| Result | Check | Mode | Notes |', '|---|---|---|---|'];
+  const lines = ['### Pre-merge checks', '', '| | Check | Mode | Notes |', '|---|---|---|---|'];
   for (const r of result.rows) {
-    const result = r.status === 'fail' && r.mode === 'warning' ? 'Warning' : RESULT[r.status];
-    lines.push(`| ${result} | ${r.name} | ${r.mode} | ${String(r.explanation).replace(/\s*\n\s*/g, ' ').replace(/\|/g, '\\|')} |`);
+    const icon = r.status === 'fail' && r.mode === 'warning' ? '⚠️' : ICON[r.status];
+    lines.push(`| ${icon} | ${r.name} | ${r.mode} | ${String(r.explanation).replace(/\s*\n\s*/g, ' ').replace(/\|/g, '\\|')} |`);
   }
   return [...lines, ''];
 }

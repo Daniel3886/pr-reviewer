@@ -179,8 +179,8 @@ export async function runFix({ gh, repo, number, ids = [], modelName, repoDir, e
   const lines = [
     `Pushed \`${sha.slice(0, 7)}\` to \`${pr.head}\`: ${output.summary}`,
     '',
-    ...fixed.map((f) => `- Fixed **${titles.get(f.id)}**: ${f.note}`),
-    ...skipped.map((s) => `- Skipped **${titles.get(s.id)}**: ${s.reason}`),
+    ...fixed.map((f) => `- ✅ ${titles.get(f.id)}: ${f.note}`),
+    ...skipped.map((s) => `- Skipped ${titles.get(s.id)}: ${s.reason}`),
   ];
   if (dropped.length) lines.push('', `Dropped changes to ${dropped.map((p) => `\`${p}\``).join(', ')}: the bot does not edit workflows.`);
   lines.push('', '<sub>Commits pushed by GitHub Actions do not start other workflows, so CI will not run on this commit by itself. Push again, or close and reopen the PR, to run CI; comment `/review` to review the fix.</sub>');

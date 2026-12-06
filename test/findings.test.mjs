@@ -54,7 +54,7 @@ test('threads: human resolution syncs, bot resolution replies and resolves', asy
 
   const done = await resolveFindings({ gh, repo: 'o/r', number: 5, state, threads, sha: 'abcdef123', resolutions: [{ id: 'f2', reason: 'null check added' }, { id: 'f1', reason: 'x' }, { id: 'nope' }] });
   assert.deepEqual(done.map((f) => f.id), ['f2']);
-  assert.deepEqual(gh.log, [['reply', 102, 'Addressed in `abcdef1`: null check added'], ['resolve', 'T2']]);
+  assert.deepEqual(gh.log, [['reply', 102, '✅ Addressed in `abcdef1`: null check added'], ['resolve', 'T2']]);
   assert.equal(state.findings.find((f) => f.id === 'f3').status, 'open');
 });
 

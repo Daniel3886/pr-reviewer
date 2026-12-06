@@ -5,7 +5,7 @@
 // resolving by hand) treats them like any other finding.
 
 import { attachCommentIds, dedupe, findingId, openFindings, storeFindings } from './findings.mjs';
-import { buildReview, normalizeFindings, redactSecrets } from './format.mjs';
+import { ICON, buildReview, normalizeFindings, redactSecrets } from './format.mjs';
 import { postReview } from './review.mjs';
 
 export const MAX_CHAT_FINDINGS = 3;
@@ -43,7 +43,7 @@ export async function trackChatFindings({ gh, repo, number, headSha, state, raw,
 export function withTrackedLine(body, tracked) {
   if (!tracked.length) return body;
   const items = tracked.map((f) => {
-    const label = `${f.severity} · \`${f.id}\` ${f.title.replace(/\s+/g, ' ').trim()}${Number.isFinite(f.line) ? ` (line ${f.line})` : ''}`;
+    const label = `${ICON[f.severity] || '🟡'} \`${f.id}\` ${f.title.replace(/\s+/g, ' ').trim()}${Number.isFinite(f.line) ? ` (line ${f.line})` : ''}`;
     return f.url ? `[${label}](${f.url})` : label;
   });
   const line = `**Tracked ${tracked.length} new finding${tracked.length === 1 ? '' : 's'}:** ${items.join(' · ')}`;

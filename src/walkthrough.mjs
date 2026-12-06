@@ -1,7 +1,8 @@
-import { CATEGORY_LABEL, checksSection, severityCounts } from './format.mjs';
+import { CATEGORY_LABEL, ICON, checksSection, severityCounts } from './format.mjs';
 import { premergeSection } from './premerge.mjs';
 import { WALKTHROUGH_MARKER, embedState, statusBlock } from './state.mjs';
 
+const ISSUE_ICON = { addressed: '✅', partial: '🟡', not_addressed: '❌', unclear: '❔' };
 const EFFORT = ['', 'trivial', 'simple', 'moderate', 'complex', 'very complex'];
 
 export function inProgressBody({ sha, model }) {
@@ -27,7 +28,7 @@ export function openBlock(state) {
   const open = all.filter((f) => f.status === 'open');
   const closed = all.filter((f) => f.status === 'resolved');
   const oc = severityCounts(open);
-  const lines = [OPEN_START, `**Open across all runs:** ${open.length}${oc.length ? ` (${oc.map(([s, n]) => `${n} ${s}`).join(' · ')})` : ''} · ${closed.length} resolved`];
+  const lines = [OPEN_START, `**Open across all runs:** ${open.length}${oc.length ? ` (${oc.map(([s, n]) => `${ICON[s]} ${n}`).join(' · ')})` : ''} · ✅ ${closed.length} resolved`];
   const chat = all.filter((f) => f.source === 'chat');
   if (chat.length) {
     const n = chat.filter((f) => f.status === 'open').length;
@@ -37,8 +38,8 @@ export function openBlock(state) {
       const title = `${CATEGORY_LABEL[f.category] || 'Bug'}: ${oneLine(f.title)}`;
       const link = f.url ? ` · [thread](${f.url})` : '';
       lines.push(f.status === 'open'
-        ? `- **${f.severity}** · ${title} — ${where}${link}`
-        : `- ~~${title}~~ (resolved) — ${where}${link}`);
+        ? `- ${ICON[f.severity] || '🟡'} **${title}** — ${where}${link}`
+        : `- ✅ ~~${title}~~ — ${where}${link}`);
     }
     lines.push('', '</details>');
   }
@@ -66,7 +67,7 @@ export function renderWalkthrough({ review, findings, modelLabel, modelId, backe
   const reviewed = range
     ? `\`${range.from.slice(0, 7)}..${headSha.slice(0, 7)}\` (${range.commits} new commit${range.commits === 1 ? '' : 's'})`
     : `\`${headSha.slice(0, 7)}\``;
-  lines.push(statusBlock(statusText || `> Reviewed ${reviewed} with \`${modelLabel}\``), '');
+  lines.push(statusBlock(statusText || `> ✅ Reviewed ${reviewed} with \`${modelLabel}\``), '');
 
   lines.push('### Summary', '', review.summary.trim(), '');
 
@@ -91,7 +92,7 @@ export function renderWalkthrough({ review, findings, modelLabel, modelId, backe
 
   if (o.linked_issues && w.linked_issues?.length) {
     lines.push('### Linked issues', '', '| Issue | Status | Notes |', '|---|---|---|');
-    for (const i of w.linked_issues) lines.push(`| #${i.number} | ${String(i.status).replace('_', ' ')} | ${oneLine(i.note)} |`);
+    for (const i of w.linked_issues) lines.push(`| #${i.number} | ${ISSUE_ICON[i.status] || '❔'} ${i.status.replace('_', ' ')} | ${oneLine(i.note)} |`);
     lines.push('');
   }
 
@@ -103,8 +104,8 @@ export function renderWalkthrough({ review, findings, modelLabel, modelId, backe
   const counts = severityCounts(findings);
   lines.push(
     counts.length
-      ? `**Findings this run:** ${counts.map(([s, n]) => `${n} ${s}`).join(' · ')}`
-      : '**Findings this run:** none'
+      ? `**Findings this run:** ${counts.map(([s, n]) => `${ICON[s]} ${n} ${s}`).join(' · ')}`
+      : '**Findings this run:** none ✅'
   );
   if (findings.length) {
     const cats = [...new Set(findings.map((f) => CATEGORY_LABEL[f.category]))];
@@ -113,7 +114,7 @@ export function renderWalkthrough({ review, findings, modelLabel, modelId, backe
 
   lines.push(...openBlock(state));
   const notes = [];
-  if (resolvedNow.length) notes.push(`${resolvedNow.length} earlier finding(s) fixed by this push and resolved`);
+  if (resolvedNow.length) notes.push(`✅ ${resolvedNow.length} earlier finding(s) fixed by this push and resolved`);
   if (duplicates) notes.push(`${duplicates} repeat(s) of still-open findings skipped`);
   if (notes.length) lines.push(`<sub>${notes.join(' · ')}</sub>`);
 
@@ -155,16 +156,16 @@ export function helpText() {
   return ['## PR Reviewer commands', '', '| Command | What it does |', '|---|---|', ...COMMANDS.map(([c, d]) => `| \`${c}\` | ${d} |`)].join('\n');
 }
 
-const RISKS = ['none', 'low', 'medium', 'high', 'critical'];
+const RISK_ICON = { none: '⚪', low: '🔵', medium: '🟡', high: '🟠', critical: '🔴' };
 
 export function securitySection(sec, mode = 'auto') {
-  if (mode === 'off' || !sec || !RISKS.includes(sec.risk)) return [];
+  if (mode === 'off' || !sec || !RISK_ICON[sec.risk]) return [];
   if (sec.risk === 'none' && mode !== 'always') return [];
   const risk = sec.risk[0].toUpperCase() + sec.risk.slice(1);
-  const out = [`<details><summary><strong>Security architecture risk: ${risk}</strong></summary>`, '', String(sec.summary || '').trim(), ''];
+  const out = [`<details><summary><strong>Security architecture risk: ${RISK_ICON[sec.risk]} ${risk}</strong></summary>`, '', String(sec.summary || '').trim(), ''];
   if (sec.concerns?.length) {
     out.push('**Concerns**', '');
-    for (const c of sec.concerns) out.push(`- ${c.severity} · _${c.basis}_: ${oneLine(c.text)}`);
+    for (const c of sec.concerns) out.push(`- ${ICON[c.severity] || '🟡'} ${c.severity} · _${c.basis}_: ${oneLine(c.text)}`);
     out.push('');
   }
   if (sec.blast_radius?.trim()) out.push(`**Blast radius:** ${oneLine(sec.blast_radius)}`, '');
