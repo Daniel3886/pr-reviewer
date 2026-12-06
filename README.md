@@ -2,6 +2,8 @@
 
 Pull request review in the style of CodeRabbit. You pick the model.
 
+![PR Reviewer on a pull request: the walkthrough, an inline finding with a suggested fix, a reply in the thread, and the thread closing after a fix is pushed](docs/demo.gif)
+
 **Automatic:** every non-draft PR is reviewed when it opens, when it is marked ready for review, and on every push. After the first review, only the new commits are reviewed.
 
 **On demand**, by commenting on the PR:
@@ -342,6 +344,8 @@ npm test
 ```
 
 No dependencies. Needs Node 20+.
+
+The GIF at the top of this README is built from `docs/demo/demo.html`. After changing that page, run `./scripts/render-demo.sh` to rebuild `docs/demo.gif`. It needs Google Chrome and ffmpeg.
 
 ## Releases
 
