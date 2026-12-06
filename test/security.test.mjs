@@ -13,14 +13,14 @@ const SEC = {
 
 test('security section renders by mode and risk', () => {
   const s = securitySection(SEC).join('\n');
-  assert.match(s, /Security architecture risk: 🟠 High/);
-  assert.match(s, /- 🟠 major · _observed_: Arguments reach the root shell unescaped\./);
-  assert.match(s, /- 🟡 minor · _inferred_: Overrides can diverge\./);
+  assert.match(s, /Security architecture risk: High/);
+  assert.match(s, /- major · _observed_: Arguments reach the root shell unescaped\./);
+  assert.match(s, /- minor · _inferred_: Overrides can diverge\./);
   assert.match(s, /\*\*Blast radius:\*\* Root on the device\./);
   assert.match(s, /- Drop root after binding port 53\./);
   const none = { ...SEC, risk: 'none', concerns: [], hardening: [], blast_radius: '' };
   assert.deepEqual(securitySection(none), []);
-  assert.match(securitySection(none, 'always').join('\n'), /⚪ None/);
+  assert.match(securitySection(none, 'always').join('\n'), /risk: None/);
   assert.deepEqual(securitySection(SEC, 'off'), []);
   assert.deepEqual(securitySection(undefined), []);
 });

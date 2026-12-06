@@ -35,7 +35,7 @@ jobs:
     permissions:
       contents: read         # read .github/pr-review.json from the base branch
       pull-requests: read
-      issues: write          # 👀 reaction, pause/resume state in the walkthrough
+      issues: write          # eyes reaction, pause/resume state in the walkthrough
     outputs:
       action: ${{ steps.gate.outputs.action }}
       pr_number: ${{ steps.gate.outputs.pr_number }}

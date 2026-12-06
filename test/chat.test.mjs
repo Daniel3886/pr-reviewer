@@ -7,7 +7,7 @@ import { embedState, parseState } from '../src/state.mjs';
 import { openBlock, refreshOpenBlock } from '../src/walkthrough.mjs';
 
 const BOT = 'github-actions[bot]';
-const ROOT = { id: 100, user: { login: BOT }, body: '🟠 **MAJOR · Bug: null check**\n\nx can be null\n\n<!-- prr -->', path: 'a.js', line: 3, diff_hunk: '@@ -1 +1 @@\n+x.y()', created_at: '2026-01-01T00:00:00Z' };
+const ROOT = { id: 100, user: { login: BOT }, body: '**MAJOR · Bug: null check**\n\nx can be null\n\n<!-- prr -->', path: 'a.js', line: 3, diff_hunk: '@@ -1 +1 @@\n+x.y()', created_at: '2026-01-01T00:00:00Z' };
 const REPLY = { id: 101, in_reply_to_id: 100, user: { login: 'dan' }, body: 'x is never null here, see init()', created_at: '2026-01-01T00:01:00Z' };
 const OTHER = { id: 200, user: { login: 'dan' }, body: 'unrelated', created_at: '2026-01-01T00:00:30Z' };
 
@@ -124,7 +124,7 @@ function trackingGh({ existing = [] } = {}) {
     { id: 'f00000001', path: 'a.js', line: 3, title: 'null check', severity: 'major', category: 'bug', status: 'open', commentId: 100, sha: 'h' },
     ...existing,
   ] };
-  const wtBody = embedState('<!-- pr-reviewer:walkthrough -->\n### Summary\n\nAdds y.\n\n**Findings this run:** 🟠 1 major\n' + openBlock(state).join('\n'), state);
+  const wtBody = embedState('<!-- pr-reviewer:walkthrough -->\n### Summary\n\nAdds y.\n\n**Findings this run:** 1 major\n' + openBlock(state).join('\n'), state);
   gh.listIssueComments = async () => [{ id: 9, user: { login: BOT }, body: wtBody }];
   gh.getPullDiff = async () => DIFF;
   const root = { ...ROOT, body: ROOT.body.replace('<!-- prr -->', '<!-- prr:f00000001 -->'), html_url: 'https://x/c/100' };
@@ -158,7 +158,7 @@ test('a new problem raised in a reply gets its own thread, the tracked line and 
   assert.equal(added.status, 'open');
   assert.equal(added.commentId, 500);
   assert.equal(saved.findings.find((f) => f.id === 'f00000001').status, 'resolved');
-  assert.match(update, /\*\*Open across all runs:\*\* 1 \(🟠 1\) · ✅ 1 resolved/);
+  assert.match(update, /\*\*Open across all runs:\*\* 1 \(1 major\) · 1 resolved/);
   assert.match(update, /Raised in discussion: 1 \(1 open\)/);
   assert.match(update, /- \*\*major\*\* · Security: Cache restored from untrusted branch — `a.js:7` · \[thread\]\(https:\/\/x\/c\/500\)/);
   assert.equal(update.match(/<!-- open:start -->/g).length, 1);
@@ -193,10 +193,10 @@ test('/ask answers track new findings too, and the prompt lists the open ones', 
 
 test('refreshOpenBlock upgrades a walkthrough written before the markers existed', () => {
   const state = { findings: [{ id: 'f1', path: 'a', line: 1, title: 't', severity: 'minor', category: 'bug', status: 'open', source: 'chat' }] };
-  const old = 'x\n**Findings this run:** none ✅\n**Open across all runs:** 0 · ✅ 0 resolved\ny';
+  const old = 'x\n**Findings this run:** none\n**Open across all runs:** 0 · 0 resolved\ny';
   const out = refreshOpenBlock(old, state);
   assert.doesNotMatch(out, /Open across all runs:\*\* 0/);
-  assert.match(out, /<!-- open:start -->\n\*\*Open across all runs:\*\* 1 \(🟡 1\)/);
+  assert.match(out, /<!-- open:start -->\n\*\*Open across all runs:\*\* 1 \(1 minor\)/);
   assert.equal(refreshOpenBlock(out, state), out);
 });
 

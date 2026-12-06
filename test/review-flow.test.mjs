@@ -74,7 +74,7 @@ test('first review: whole PR, walkthrough created then finalized', async () => {
   assert.equal(review.comments.length, 2);
   const final = gh.log.at(-1);
   assert.equal(final[0], 'update');
-  assert.match(final[2], /✅ Reviewed `head123` with `haiku`/);
+  assert.match(final[2], /> Reviewed `head123` with `haiku`/);
   assert.match(final[2], /Suggested labels: `bug`/);
   assert.doesNotMatch(final[2], /not-a-label/);
   assert.equal(parseState(final[2]).reviewedSha, 'head1234567');
@@ -110,7 +110,7 @@ test('same commit is not reviewed twice', async () => {
 test('model failure is shown in the walkthrough', async () => {
   const gh = fakeGh(null);
   await assert.rejects(runReview({ ...base, gh, post: true, modelName: 'haiku', modelRunner: async () => { throw new Error('boom'); } }), /boom/);
-  assert.match(gh.log.at(-1)[2], /❌ Review of `head123` failed: boom/);
+  assert.match(gh.log.at(-1)[2], /> Review of `head123` failed: boom/);
 });
 
 test('follow-up review: repeats skipped, fixed findings resolved, comment ids stored', async () => {
@@ -133,7 +133,7 @@ test('follow-up review: repeats skipped, fixed findings resolved, comment ids st
   const s2 = parseState(gh.log.at(-1)[2]);
   assert.equal(s2.findings.find((f) => f.id === 'fold1111').status, 'resolved');
   assert.equal(s2.findings.find((f) => f.id === 'fold0000').status, 'open');
-  assert.match(gh.log.at(-1)[2], /Open across all runs:\*\* 1 .*✅ 1 resolved/);
+  assert.match(gh.log.at(-1)[2], /Open across all runs:\*\* 1 .*· 1 resolved/);
   assert.match(gh.log.at(-1)[2], /1 repeat\(s\) of still-open findings skipped/);
 });
 

@@ -61,7 +61,7 @@ test('/learn via the gate', async () => {
   });
   assert.deepEqual(d, { action: 'learn', pr: 3, commentId: 1, focus: 'Use Instant', author: 'dan' });
   await handleControl({ action: 'learn', gh, repo: 'o/r', number: 3, botLogins: [BOT], text: d.focus, author: d.author });
-  assert.match(gh.log.find((l) => l[0] === 'comment')[1], /📝 Learned: _Use Instant_ \(\[all learnings\]\(https:\/\/x\/50\)\)/);
+  assert.match(gh.log.find((l) => l[0] === 'comment')[1], /Learned: _Use Instant_ \(\[all learnings\]\(https:\/\/x\/50\)\)/);
 });
 
 test('learnings reach the review prompt', () => {
@@ -82,6 +82,6 @@ test('chat saves a learning stated in the latest message', async () => {
     modelName: 'haiku', modelRunner: async (a) => { prompt = a.prompt; return { output: { reply: 'Yes.', learning: 'Use Instant instead of Date for timestamps' }, usage: {} }; },
   });
   assert.equal(r.learned, 'Use Instant instead of Date for timestamps');
-  assert.match(r.body, /📝 Learned for future reviews: _Use Instant instead of Date for timestamps_/);
+  assert.match(r.body, /Learned for future reviews: _Use Instant instead of Date for timestamps_/);
   assert.doesNotMatch(prompt, /Learnings from earlier/);
 });

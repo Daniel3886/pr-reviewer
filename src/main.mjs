@@ -126,7 +126,7 @@ async function actionChat() {
     });
   } catch (e) {
     console.error(e);
-    const msg = `🤖 Sorry, I couldn't answer: ${e.message.split('\n')[0].slice(0, 300)}`;
+    const msg = `Sorry, I couldn't answer: ${e.message.split('\n')[0].slice(0, 300)}`;
     if (kind === 'thread' && env.REVIEW_COMMENT_ID) {
       const c = await gh.getReviewComment(repo, env.REVIEW_COMMENT_ID).catch(() => null);
       await gh.replyToReviewComment(repo, number, c?.in_reply_to_id || env.REVIEW_COMMENT_ID, msg).catch(() => {});
@@ -166,7 +166,7 @@ async function actionFix() {
     if (env.COMMENT_ID) await gh.react(repo, env.COMMENT_ID, r.sha ? 'rocket' : 'confused');
   } catch (e) {
     console.error(e);
-    await gh.comment(repo, number, `🔧 /fix failed: ${e.message.split('\n')[0].slice(0, 400)}`).catch(() => {});
+    await gh.comment(repo, number, `\`/fix\` failed: ${e.message.split('\n')[0].slice(0, 400)}`).catch(() => {});
     process.exitCode = 1;
   }
 }
@@ -197,7 +197,7 @@ async function actionReview() {
   } catch (e) {
     console.error(e);
     const runUrl = `${env.GITHUB_SERVER_URL}/${repo}/actions/runs/${env.GITHUB_RUN_ID}`;
-    await gh.comment(repo, number, `## 🤖 PR Reviewer failed\n\n${e.message.slice(0, 3000)}\n\n[Workflow run](${runUrl})`).catch(() => {});
+    await gh.comment(repo, number, `## PR Reviewer failed\n\n${e.message.slice(0, 3000)}\n\n[Workflow run](${runUrl})`).catch(() => {});
     if (env.COMMENT_ID) await gh.react(repo, env.COMMENT_ID, 'confused');
     process.exitCode = 1;
   }

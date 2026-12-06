@@ -88,8 +88,8 @@ test('checksSection renders a table', () => {
     { phase: 'check', name: 'tests', run: 'npm test', exitCode: 1, durationMs: 4200 },
     { phase: 'check', name: 'lint', run: 'a | b', exitCode: 0, durationMs: 0 },
   ] }).join('\n');
-  assert.match(lines, /❌ \| tests \| `npm test` \| exit 1 \| 4s/);
-  assert.match(lines, /✅ \| lint \| `a \\| b` \| passed/);
+  assert.match(lines, /\| tests \| `npm test` \| exit 1 \| 4s/);
+  assert.match(lines, /\| lint \| `a \\| b` \| passed/);
   assert.deepEqual(checksSection(null), []);
 });
 

@@ -61,7 +61,7 @@ export async function runReview({ gh, repo, number, modelName, focus, full = fal
   // Post (or flip) the sticky walkthrough to "in progress" right away.
   let { comment: wt, state } = post ? await findWalkthrough(gh, repo, number, botLogins) : { comment: null, state: null };
   if (post) {
-    const status = `> ⏳ **Review in progress** for \`${pr.headSha.slice(0, 7)}\` with \`${resolved.label}\`…`;
+    const status = `> **Review in progress** for \`${pr.headSha.slice(0, 7)}\` with \`${resolved.label}\`…`;
     wt = await upsertWalkthrough(gh, repo, number, wt, wt ? withStatus(wt.body, status) : inProgressBody({ sha: pr.headSha, model: resolved.label }));
   }
 
@@ -91,7 +91,7 @@ export async function runReview({ gh, repo, number, modelName, focus, full = fal
     let inc = null;
     if (state?.reviewedSha && !full) {
       if (state.reviewedSha === pr.headSha) {
-        await finish(`> ✅ \`${pr.headSha.slice(0, 7)}\` was already reviewed. Comment \`/review full\` to review the whole PR again.`);
+        await finish(`> \`${pr.headSha.slice(0, 7)}\` was already reviewed. Comment \`/review full\` to review the whole PR again.`);
         return { skipped: true, body: 'Already reviewed.' };
       }
       const cmp = config.auto_review.incremental ? await gh.compare(repo, state.reviewedSha, pr.headSha).catch(() => null) : null;
@@ -99,7 +99,7 @@ export async function runReview({ gh, repo, number, modelName, focus, full = fal
         inc = filterDiff(parseDiff(await gh.compareDiff(repo, state.reviewedSha, pr.headSha)), ignorePatterns);
         range = { from: state.reviewedSha, commits: cmp.ahead_by };
         if (!inc.kept.length) {
-          await finish(`> ✅ No reviewable changes in \`${state.reviewedSha.slice(0, 7)}..${pr.headSha.slice(0, 7)}\``, { ...state, reviewedSha: pr.headSha });
+          await finish(`> No reviewable changes in \`${state.reviewedSha.slice(0, 7)}..${pr.headSha.slice(0, 7)}\``, { ...state, reviewedSha: pr.headSha });
           return { skipped: true, body: 'No reviewable changes since the last review.' };
         }
         onStatus(`Incremental review of ${range.commits} commit(s) since ${range.from.slice(0, 7)}`);
@@ -112,7 +112,7 @@ export async function runReview({ gh, repo, number, modelName, focus, full = fal
     const { kept, ignored, text } = filterDiff(allFiles, ignorePatterns);
     if (!kept.length) {
       const body = '_Nothing to review: every changed file matches an ignore pattern._';
-      await finish(`> ⏭️ Skipped \`${pr.headSha.slice(0, 7)}\`: every changed file matches an ignore pattern.`, { ...(state || {}), reviewedSha: pr.headSha });
+      await finish(`> Skipped \`${pr.headSha.slice(0, 7)}\`: every changed file matches an ignore pattern.`, { ...(state || {}), reviewedSha: pr.headSha });
       return { skipped: true, body };
     }
 
@@ -229,7 +229,7 @@ export async function runReview({ gh, repo, number, modelName, focus, full = fal
     return { ...built, review, resolved, walkthrough, usage, resolvedNow, duplicates, state: nextState, premerge };
   } catch (e) {
     if (post && wt) {
-      await gh.updateComment(repo, wt.id, withStatus(wt.body, `> ❌ Review of \`${pr.headSha.slice(0, 7)}\` failed: ${String(e.message).split('\n')[0].slice(0, 200)}`)).catch(() => {});
+      await gh.updateComment(repo, wt.id, withStatus(wt.body, `> Review of \`${pr.headSha.slice(0, 7)}\` failed: ${String(e.message).split('\n')[0].slice(0, 200)}`)).catch(() => {});
     }
     throw e;
   }

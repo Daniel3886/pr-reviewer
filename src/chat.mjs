@@ -149,7 +149,7 @@ export async function runChat({ gh, repo, number, kind, reviewCommentId, questio
     const { added, issue } = await addLearning(gh, repo, botLogins, output.learning, `#${number}${asker ? `, ${asker}` : ''}`).catch(() => ({ added: false }));
     if (added) {
       learned = output.learning.trim();
-      body = body.replace(/\n\n<sub>/, () => `\n\n📝 Learned for future reviews: _${learned}_${issue?.html_url ? ` ([edit](${issue.html_url}))` : ''}\n\n<sub>`);
+      body = body.replace(/\n\n<sub>/, () => `\n\nLearned for future reviews: _${learned}_${issue?.html_url ? ` ([edit](${issue.html_url}))` : ''}\n\n<sub>`);
     }
   }
 
