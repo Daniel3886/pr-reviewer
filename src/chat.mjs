@@ -10,9 +10,12 @@ import { loadConfig } from './config.mjs';
 import { redactText } from './format.mjs';
 import { runModel } from './model.mjs';
 import { loadPr } from './review.mjs';
-import { loadThreads, resolveThread } from './findings.mjs';
+import { loadThreads, mergeFindings, openFindings, resolveThread } from './findings.mjs';
+import { MAX_CHAT_FINDINGS, trackChatFindings, withTrackedLine } from './chat-findings.mjs';
+import { parseDiff } from './diff.mjs';
+import { refreshOpenBlock } from './walkthrough.mjs';
 import { addLearning, loadLearnings } from './learnings.mjs';
-import { learningsSection } from './prompt.mjs';
+import { FINDING, learningsSection } from './prompt.mjs';
 import { embedState, findWalkthrough } from './state.mjs';
 
 export const CHAT_SCHEMA = {
@@ -29,6 +32,11 @@ export const CHAT_SCHEMA = {
       type: 'boolean',
       description: 'Review threads only: true when the issue this thread is about is fixed in the current code, or you withdraw the point. False otherwise.',
     },
+    new_findings: {
+      type: 'array',
+      items: FINDING,
+      description: `Separate NEW problems you noticed in the current code while answering, at most ${MAX_CHAT_FINDINGS}. Not the point this thread is about, and not one listed under "Findings already open". Each is posted as its own review comment and tracked like a review finding. Empty array if there are none.`,
+    },
   },
 };
 
@@ -43,6 +51,10 @@ export const CHAT_SYSTEM = `You are PR Reviewer, an expert code reviewer answeri
   developer is right, say so plainly and withdraw the point. If they are wrong, explain why with specifics.
 - You can read any file in the repository (the working directory is the PR head) and the PR diff.
 - Never claim you changed code: you can only read.
+- If, while re-reading the code, you find a separate NEW problem (not this thread's point and not one of the
+  findings already open), put it in \`new_findings\` with the exact file and line in the current code, and mention
+  it in one short sentence in the reply. Only real problems you checked in the code, at most ${MAX_CHAT_FINDINGS}. The bot
+  posts each as its own review comment and adds it to the open findings, so don't repeat its full text in the reply.
 - If the developer's latest message states a lasting convention for this codebase ("we never…", "always use…",
   "this is intentional because our convention is…"), write it as one standalone rule in \`learning\`. Do not
   invent learnings from one-off decisions about this PR.
@@ -88,6 +100,10 @@ export async function runChat({ gh, repo, number, kind, reviewCommentId, questio
   if (summary) parts.push(`## Your earlier summary of this PR\n${summary}`);
   const learnings = config.learnings.enabled ? await loadLearnings(gh, repo, pr.baseSha, botLogins, config.learnings.max_chars).catch(() => []) : [];
   if (learnings.length) parts.push(learningsSection(learnings));
+  const open = openFindings(state);
+  if (open.length) {
+    parts.push(`## Findings already open (do not report these again in new_findings)\n${open.slice(-50).map((f) => `- \`${f.id}\` ${f.severity} · \`${f.path}${Number.isFinite(f.line) ? `:${f.line}` : ''}\` ${f.title}`).join('\n')}`);
+  }
 
   let root = null;
   let asker = null;
@@ -133,11 +149,25 @@ export async function runChat({ gh, repo, number, kind, reviewCommentId, questio
     const { added, issue } = await addLearning(gh, repo, botLogins, output.learning, `#${number}${asker ? `, ${asker}` : ''}`).catch(() => ({ added: false }));
     if (added) {
       learned = output.learning.trim();
-      body = body.replace(/\n\n<sub>/, `\n\n📝 Learned for future reviews: _${learned}_${issue?.html_url ? ` ([edit](${issue.html_url}))` : ''}\n\n<sub>`);
+      body = body.replace(/\n\n<sub>/, () => `\n\nLearned for future reviews: _${learned}_${issue?.html_url ? ` ([edit](${issue.html_url}))` : ''}\n\n<sub>`);
+    }
+  }
+
+  // New problems raised in this answer become tracked findings with their own threads.
+  let tracked = [];
+  if (post && wt && output.new_findings?.length) {
+    tracked = await trackChatFindings({
+      gh, repo, number, headSha: pr.headSha, state, raw: output.new_findings, files: parseDiff(diff), secrets,
+      sourceUrl: root?.html_url, sourceLabel: kind === 'thread' ? 'this discussion' : 'a `/ask` question',
+    }).catch((e) => { onStatus(`Could not track new findings: ${e.message}`); return []; });
+    if (tracked.length) {
+      onStatus(`Tracked ${tracked.length} new finding(s) from chat`);
+      body = withTrackedLine(body, tracked);
     }
   }
 
   let resolvedThread = false;
+  let stateChanged = tracked.length > 0;
   if (post) {
     if (kind === 'thread') await gh.replyToReviewComment(repo, number, root.id, body);
     else await gh.comment(repo, number, body);
@@ -151,12 +181,25 @@ export async function runChat({ gh, repo, number, kind, reviewCommentId, questio
       }
       const id = root.body?.match(/<!-- prr:(f[0-9a-f]{8}) -->/)?.[1];
       const f = state.findings.find((x) => x.id === id && x.status === 'open');
-      if (f && wt) {
+      if (f) {
         f.status = 'resolved';
         f.resolvedBy = 'chat';
-        await gh.updateComment(repo, wt.id, embedState(wt.body, state)).catch(() => {});
+        stateChanged = true;
       }
     }
+
+    // Save the state and redraw the walkthrough's totals and "Raised in discussion" list.
+    // A review may have rewritten the walkthrough while the model was answering, so
+    // start from the latest copy and fold this reply's changes into it.
+    if (stateChanged && wt) {
+      const latest = await findWalkthrough(gh, repo, number, botLogins).catch(() => null);
+      const current = latest?.comment || wt;
+      const merged = mergeFindings(latest?.comment ? latest.state : state, state);
+      // A first review still in progress has no totals yet; its final write merges this state in.
+      const inProgress = !current.body.includes('### Summary');
+      const visible = inProgress ? current.body : redactText(refreshOpenBlock(current.body, merged), secrets);
+      await gh.updateComment(repo, current.id, embedState(visible, merged)).catch((e) => onStatus(`Could not update the walkthrough: ${e.message}`));
+    }
   }
-  return { body, output, root, resolved, resolvedThread, learned };
+  return { body, output, root, resolved, resolvedThread, learned, tracked };
 }

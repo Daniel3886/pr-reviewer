@@ -2,7 +2,7 @@ export const SEVERITIES = ['critical', 'major', 'minor', 'nit'];
 export const CATEGORIES = ['bug', 'security', 'concurrency', 'data', 'performance', 'tests', 'lint', 'guidelines', 'docs', 'maintainability'];
 export const ISSUE_STATUSES = ['addressed', 'partial', 'not_addressed', 'unclear'];
 
-const FINDING = {
+export const FINDING = {
   type: 'object',
   additionalProperties: false,
   required: ['path', 'line', 'severity', 'category', 'title', 'body'],

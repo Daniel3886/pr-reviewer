@@ -36,12 +36,12 @@ test('renderWalkthrough has all sections and embeds state', () => {
     state: { ...emptyState(), reviewedSha: 'abcdef123' },
   });
   assert.ok(body.startsWith(WALKTHROUGH_MARKER));
-  assert.match(body, /✅ Reviewed `abcdef1` with `opus`/);
+  assert.match(body, /> Reviewed `abcdef1` with `opus`/);
   assert.match(body, /\| `src\/a.ts`<br>`src\/b.ts` \| New limiter \\\| middleware \|/);
   assert.match(body, /```mermaid\nsequenceDiagram\n  Client->>API: request\n```/);
   assert.match(body, /3\/5 \(moderate\)/);
-  assert.match(body, /\| #12 \| 🟡 partial \| Only GET routes. \|/);
-  assert.match(body, /🟠 1 major · Bug/);
+  assert.match(body, /\| #12 \| partial \| Only GET routes. \|/);
+  assert.match(body, /1 major · Bug/);
   assert.match(body, /Suggested labels: `enhancement`/);
   assert.equal(parseState(body).reviewedSha, 'abcdef123');
 });
@@ -53,7 +53,7 @@ test('renderWalkthrough respects disabled sections', () => {
   });
   assert.doesNotMatch(body, /mermaid/);
   assert.doesNotMatch(body, /review effort/);
-  assert.match(body, /none ✅/);
+  assert.match(body, /Findings this run:\*\* none/);
 });
 
 test('cleanMermaid only accepts sequence diagrams', () => {

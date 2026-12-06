@@ -1,7 +1,6 @@
 import { canComment, linesText, relocate } from './diff.mjs';
 import { CATEGORIES, SEVERITIES } from './prompt.mjs';
 
-export const ICON = { critical: '🔴', major: '🟠', minor: '🟡', nit: '⚪' };
 export const REVIEW_MARKER = '<!-- pr-reviewer:review -->';
 export const CATEGORY_LABEL = {
   bug: 'Bug', security: 'Security', concurrency: 'Concurrency', data: 'Data integrity', performance: 'Performance', tests: 'Tests', lint: 'Lint',
@@ -24,7 +23,7 @@ export function normalizeFindings(findings) {
 }
 
 export function commentBody(f) {
-  let s = `${ICON[f.severity]} **${f.severity.toUpperCase()} · ${CATEGORY_LABEL[f.category]}: ${f.title}**\n\n${f.body}`;
+  let s = `**${f.severity.toUpperCase()} · ${CATEGORY_LABEL[f.category]}: ${f.title}**\n\n${f.body}`;
   if (f.suggestion != null && f.suggestion !== '') {
     s += `\n\n\`\`\`suggestion\n${f.suggestion.replace(/\n$/, '')}\n\`\`\``;
   }
@@ -55,9 +54,9 @@ export function buildReview({ findings: raw, files, headSha, footer = '' }) {
 
   const lines = [REVIEW_MARKER, `**Actionable comments posted: ${inline.length}**`];
   if (outside.length) {
-    lines.push('', `<details open><summary>⚠️ ${outside.length} finding(s) outside the changed lines</summary>`, '');
+    lines.push('', `<details open><summary>${outside.length} finding(s) outside the changed lines</summary>`, '');
     for (const f of outside) {
-      lines.push(`- ${ICON[f.severity]} **${CATEGORY_LABEL[f.category]}: ${f.title}** — \`${f.path}${Number.isFinite(f.line) ? `:${f.line}` : ''}\``);
+      lines.push(`- **${f.severity} · ${CATEGORY_LABEL[f.category]}: ${f.title}** — \`${f.path}${Number.isFinite(f.line) ? `:${f.line}` : ''}\``);
       lines.push(`  ${f.body.replace(/\n/g, '\n  ')}`);
     }
     lines.push('', '</details>');
@@ -81,12 +80,11 @@ export function checksSection(checks) {
   if (!checks) return [];
   if (!checks.results.length) return ['', '<sub>No tests or linters detected. Configure them under `checks` in `.github/pr-review.json`.</sub>'];
   const rows = checks.results.map((r) => {
-    const icon = r.skipped ? '⏭️' : r.timedOut ? '⏱️' : r.exitCode === 0 ? '✅' : '❌';
     const status = r.skipped ? 'skipped' : r.timedOut ? 'timed out' : r.exitCode === 0 ? 'passed' : `exit ${r.exitCode}`;
     const secs = r.durationMs ? `${Math.round(r.durationMs / 1000)}s` : '';
-    return `| ${icon} | ${r.phase === 'setup' ? 'setup' : r.phase === 'tool' ? `🔧 ${r.name}` : r.name} | \`${r.run.replace(/\|/g, '\\|')}\` | ${status} | ${secs} |`;
+    return `| ${r.phase === 'setup' ? 'setup' : r.phase === 'tool' ? `${r.name} (tool)` : r.name} | \`${r.run.replace(/\|/g, '\\|')}\` | ${status} | ${secs} |`;
   });
-  return ['', '<details><summary>Checks</summary>', '', '| | Check | Command | Result | Time |', '|---|---|---|---|---|', ...rows, '', '</details>'];
+  return ['', '<details><summary>Checks</summary>', '', '| Check | Command | Result | Time |', '|---|---|---|---|', ...rows, '', '</details>'];
 }
 
 export function redactSecrets(request, secrets) {

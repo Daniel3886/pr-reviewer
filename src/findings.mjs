@@ -45,6 +45,34 @@ export function dedupe(findings, open) {
   return { fresh, duplicates };
 }
 
+// Copies the review-comment id (and link) onto each posted finding, matched by its prr marker.
+export async function attachCommentIds(gh, repo, number, posted, findings) {
+  if (!posted?.id) return;
+  const comments = await gh.listReviewCommentsForReview(repo, number, posted.id).catch(() => []);
+  for (const c of comments) {
+    const id = c.body?.match(/<!-- prr:(f[0-9a-f]{8}) -->/)?.[1];
+    const f = findings.find((x) => x.id === id);
+    if (f) {
+      f.commentId = c.id;
+      if (c.html_url) f.url = c.html_url;
+    }
+  }
+}
+
+// Another job (a review, a chat reply) may have saved the walkthrough state while this one
+// ran. Folds `other` into `target`: findings target doesn't know yet are added, and a
+// finding other has resolved stays resolved. Returns target.
+export function mergeFindings(target, other) {
+  const byId = new Map((target.findings || []).map((f) => [f.id, f]));
+  for (const f of other?.findings || []) {
+    const mine = byId.get(f.id);
+    if (!mine) byId.set(f.id, { ...f });
+    else if (mine.status === 'open' && f.status === 'resolved') Object.assign(mine, { status: 'resolved', resolvedBy: f.resolvedBy, resolvedSha: f.resolvedSha });
+  }
+  target.findings = [...byId.values()].slice(-MAX_STORED);
+  return target;
+}
+
 export function openFindings(state) {
   return (state?.findings || []).filter((f) => f.status === 'open');
 }
@@ -53,6 +81,7 @@ export function storeFindings(state, fresh, sha) {
   const added = fresh.map((f) => ({
     id: f.id, path: f.path, line: f.line, title: f.title, severity: f.severity, category: f.category,
     status: 'open', commentId: f.commentId ?? null, sha,
+    ...(f.source ? { source: f.source } : {}), ...(f.url ? { url: f.url } : {}),
   }));
   state.findings = [...(state.findings || []), ...added].slice(-MAX_STORED);
   return state;
@@ -116,7 +145,7 @@ export async function resolveFindings({ gh, repo, number, state, resolutions, th
     done.push(f);
     const t = f.commentId ? threads?.get(f.commentId) : null;
     if (!t || t.isResolved) continue;
-    await gh.replyToReviewComment(repo, number, f.commentId, `✅ Addressed in \`${sha.slice(0, 7)}\`${reason ? `: ${reason}` : '.'}`).catch(() => {});
+    await gh.replyToReviewComment(repo, number, f.commentId, `Addressed in \`${sha.slice(0, 7)}\`${reason ? `: ${reason}` : '.'}`).catch(() => {});
     await resolveThread(gh, t.threadId).catch(() => {});
   }
   return done;

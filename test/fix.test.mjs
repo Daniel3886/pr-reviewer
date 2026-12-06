@@ -39,7 +39,7 @@ function fakeGh(head, { headRepo = 'o/r', findings } = {}) {
     getPull: async () => ({ title: 'T', body: '', user: { login: 'dan' }, base: { ref: 'main', sha: 'b' }, head: { ref: 'feature', sha: head, repo: { full_name: headRepo } } }),
     getFileAtRef: async () => null,
     listIssueComments: async () => [{ id: 9, user: { login: BOT }, body: embedState(WALKTHROUGH_MARKER, state) }],
-    listReviewComments: async () => [{ id: 300, body: '🟠 **MAJOR · Bug: Division by zero**\n\n`div(1, 0)` returns Infinity.\n\n<!-- prr:faaaaaaaa -->' }],
+    listReviewComments: async () => [{ id: 300, body: '**MAJOR · Bug: Division by zero**\n\n`div(1, 0)` returns Infinity.\n\n<!-- prr:faaaaaaaa -->' }],
     comment: async (_r, _n, body) => log.push(['comment', body]),
     updateComment: async (_r, id, body) => log.push(['update', id, body]),
     replyToReviewComment: async (_r, _n, id, body) => log.push(['reply', id, body]),
@@ -106,8 +106,8 @@ test('runFix commits the fix, drops workflow edits and planted hooks, pushes, re
   assert.equal(s.findings.find((f) => f.id === 'faaaaaaaa').status, 'resolved');
   assert.equal(s.findings.find((f) => f.id === 'fbbbbbbbb').status, 'open');
   const msg = gh.log.find((l) => l[0] === 'comment')[1];
-  assert.match(msg, /🔧 Pushed `[0-9a-f]{7}` to `feature`/);
-  assert.match(msg, /⏭️ Name is unclear: naming is subjective/);
+  assert.match(msg, /Pushed `[0-9a-f]{7}` to `feature`/);
+  assert.match(msg, /Skipped \*\*Name is unclear\*\*: naming is subjective/);
   assert.match(msg, /Dropped changes to/);
 });
 

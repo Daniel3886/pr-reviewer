@@ -24,10 +24,10 @@ Pull request review in the style of CodeRabbit. You pick the model.
 
 **Chat:** reply in any thread the bot started, for example "this can't be null, see init()". The bot re-reads the code and answers in the same thread. It withdraws the point if you're right and explains why if you're not. Starting a new review comment with `/ask` on any line works too.
 
-The bot reacts 👀 and posts two things:
+The bot adds an eyes reaction to the trigger and posts two things:
 
 1. **A walkthrough comment**, pinned to the top of the PR conversation. It is edited in place on every run rather than posted again. It shows:
-   - a status line ("⏳ in progress", then "✅ Reviewed `abc1234`")
+   - a status line ("Review in progress", then "Reviewed `abc1234`")
    - a summary and a **Changes** table that groups the files into cohorts
    - optionally, a Mermaid **sequence diagram** of the main runtime flow (off by default; set `walkthrough.sequence_diagram` to `true`)
    - an **estimated review effort** score from 1 to 5
@@ -51,10 +51,12 @@ Each finding gets a stable id, and the walkthrough remembers it along with its r
 
 - Threads you resolved by hand close their findings.
 - The model is shown the findings that are still open, and told not to report them again. As a backstop, a new finding in the same file, within 5 lines of an open one, with a similar title, is dropped.
-- The model lists which open findings the new code fixes. The bot replies `✅ Addressed in abc1234: …` in each of those threads and resolves it.
-- The walkthrough shows `Open across all runs: N · ✅ M resolved`.
+- The model lists which open findings the new code fixes. The bot replies `Addressed in abc1234: …` in each of those threads and resolves it.
+- The walkthrough shows `Open across all runs: N · M resolved`.
 
 In chat, if the bot re-checks the code and agrees the point is fixed or wrong, it resolves the thread itself. A developer simply disagreeing isn't enough. `/review resolve` closes every open thread the bot started.
+
+If the bot notices a new problem while answering in chat, it tracks it as a finding rather than leaving it in the reply text. See [New problems found in chat](#new-problems-found-in-chat).
 
 ## Pre-merge checks
 
@@ -75,14 +77,14 @@ Every review publishes a GitHub check named **PR Reviewer**. In branch protectio
 | Mode | When the check fails |
 |---|---|
 | `off` | Not evaluated |
-| `warning` | ⚠️ in the walkthrough, and the check run is **neutral** (doesn't block) |
-| `error` | ❌, and the check run **fails** |
+| `warning` | Shown as **Warning** in the walkthrough, and the check run is **neutral** (doesn't block) |
+| `error` | Shown as **Fail**, and the check run **fails** |
 
 `block_on_severity` (`none`, `critical`, `major` or `minor`) also fails the check while open findings of that severity or worse remain. Fixing them, or resolving their threads, clears the check on the next run.
 
 ## Security architecture review
 
-Besides line-level findings, the model gives a design-level security view of the whole PR. It appears in the walkthrough as a collapsible **Security architecture risk: 🟠 High** section with:
+Besides line-level findings, the model gives a design-level security view of the whole PR. It appears in the walkthrough as a collapsible **Security architecture risk: High** section with:
 - a summary of the trust boundaries the PR touches
 - concerns, each marked _observed_ (seen in the code) or _inferred_ (reasoning about deployment or use)
 - the blast radius
@@ -114,7 +116,7 @@ The tools run as Docker images on the runner. A tool that isn't available is sho
 
 `/fix` in the PR conversation fixes every open finding. `/fix f1a2b3c4 f5d6e7f8` fixes only those finding ids, and `/fix` as a reply inside a finding's thread fixes just that one. Claude edits the PR branch, then the bot commits as `github-actions[bot]` and pushes. It then:
 
-- replies `✅ Addressed in <sha>` in each fixed thread and resolves it
+- replies `Addressed in <sha>` in each fixed thread and resolves it
 - posts a summary of what was fixed and what was skipped, with reasons (a wrong finding, or one that needs a human decision)
 
 Limits and safety:
@@ -147,7 +149,18 @@ The bot remembers your team's conventions and applies them to every later review
 
 On PRs from forks, only `/ask` in the PR conversation works. GitHub gives workflows no secrets for review-comment events on fork PRs, so the bot ignores replies in its threads and `/ask` review comments there.
 
-The model sees the thread, the diff hunk, the PR diff, and its own earlier walkthrough summary. With Claude models it can also open any file in the repo. Chat uses `chat_model` from the config if set, otherwise `default_model`. Replies run in their own job, so they don't wait behind a running review.
+The model sees the thread, the diff hunk, the PR diff, its own earlier walkthrough summary and the findings that are still open. With Claude models it can also open any file in the repo. Chat uses `chat_model` from the config if set, otherwise `default_model`. Replies run in their own job, so they don't wait behind a running review.
+
+### New problems found in chat
+
+While re-reading the code to answer a reply or an `/ask` question, the bot sometimes spots a separate problem. It doesn't leave that only in the reply text, where nothing would count it. For each one (at most 3 per answer):
+
+- It posts a new inline review comment on that line, marked *Raised while answering this discussion*, with a link back.
+- The reply ends with `Tracked N new finding(s): …`, linking each new thread.
+- The walkthrough's `Open across all runs` count goes up straight away, and a **Raised in discussion** list shows each one with its thread and status.
+- From then on it's an ordinary finding: the next push can resolve it automatically, `/fix` can fix it, resolving its thread by hand closes it, and `block_on_severity` counts it. The **PR Reviewer** check picks it up on the next review, since the chat job can't publish checks.
+
+Problems that repeat an open finding are dropped, the same way reviews drop them.
 
 ## What the reviewer checks
 
@@ -163,8 +176,8 @@ The model sees the thread, the diff hunk, the PR diff, and its own earlier walkt
 A run is three jobs:
 
 ```
-gate ──▶ checks ──▶ review
- 👀       runs PR code      calls the model,
+gate ──> checks ──> review
+reacts    runs PR code      calls the model,
           no secrets,       posts the review
           read-only token
 ```

@@ -89,16 +89,16 @@ export async function handleControl({ action, gh, repo, number, commentId, botLo
   if (action === 'learn') {
     const { added, issue } = await addLearning(gh, repo, botLogins, text, `#${number}${author ? `, ${author}` : ''}`);
     const where = issue?.html_url ? ` ([all learnings](${issue.html_url}))` : '';
-    await gh.comment(repo, number, added ? `📝 Learned: _${text}_${where}` : `📝 Already known: _${text}_${where}`);
+    await gh.comment(repo, number, added ? `Learned: _${text}_${where}` : `Already known: _${text}_${where}`);
   } else if (action === 'help') {
     await gh.comment(repo, number, helpText());
   } else {
     const { comment, state } = await findWalkthrough(gh, repo, number, botLogins);
     state.paused = action === 'pause';
     const status = state.paused
-      ? '> ⏸️ Automatic reviews are **paused**. Comment `/review resume` to turn them back on, or `/review` for a one-off review.'
-      : '> ▶️ Automatic reviews **resumed**. The next push will be reviewed.';
-    const base = comment ? withStatus(comment.body, status) : [WALKTHROUGH_MARKER, '## 🤖 PR Reviewer', '', statusBlock(status)].join('\n');
+      ? '> Automatic reviews are **paused**. Comment `/review resume` to turn them back on, or `/review` for a one-off review.'
+      : '> Automatic reviews **resumed**. The next push will be reviewed.';
+    const base = comment ? withStatus(comment.body, status) : [WALKTHROUGH_MARKER, '## PR Reviewer', '', statusBlock(status)].join('\n');
     await upsertWalkthrough(gh, repo, number, comment, embedState(base, state));
   }
   if (commentId) await gh.react(repo, commentId, '+1');

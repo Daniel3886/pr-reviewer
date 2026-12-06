@@ -17,6 +17,7 @@ import { redactText } from './format.mjs';
 import { runModel } from './model.mjs';
 import { loadPr } from './review.mjs';
 import { embedState, findWalkthrough } from './state.mjs';
+import { refreshOpenBlock } from './walkthrough.mjs';
 
 const BOT_NAME = 'github-actions[bot]';
 const BOT_EMAIL = '41898282+github-actions[bot]@users.noreply.github.com';
@@ -75,12 +76,12 @@ export async function runFix({ gh, repo, number, ids = [], modelName, repoDir, e
   const say = (body) => (post ? gh.comment(repo, number, body) : null);
 
   if (pr.headRepo !== repo) {
-    await say('🔧 `/fix` can only push to branches in this repository; this PR comes from a fork.');
+    await say('`/fix` can only push to branches in this repository; this PR comes from a fork.');
     return { refused: 'fork' };
   }
   const config = await loadConfig(gh, repo, pr.baseSha);
   if (config.fix?.enabled === false) {
-    await say('🔧 `/fix` is turned off for this repository (`fix.enabled` is false).');
+    await say('`/fix` is turned off for this repository (`fix.enabled` is false).');
     return { refused: 'disabled' };
   }
 
@@ -88,7 +89,7 @@ export async function runFix({ gh, repo, number, ids = [], modelName, repoDir, e
   let targets = openFindings(state);
   if (ids.length) targets = targets.filter((f) => ids.includes(f.id));
   if (!targets.length) {
-    await say(`🔧 Nothing to fix: ${ids.length ? 'none of those findings are open' : 'there are no open findings'}.`);
+    await say(`Nothing to fix: ${ids.length ? 'none of those findings are open' : 'there are no open findings'}.`);
     return { refused: 'nothing' };
   }
 
@@ -143,7 +144,7 @@ export async function runFix({ gh, repo, number, ids = [], modelName, repoDir, e
 
   if (!changes.length) {
     const why = skipped.map((s) => `- \`${s.id}\`: ${s.reason}`).join('\n');
-    await say(redactText(`🔧 I couldn't produce a fix.\n\n${why || output.summary}`, secrets));
+    await say(redactText(`I couldn't produce a fix.\n\n${why || output.summary}`, secrets));
     return { changes: [], fixed: [], skipped, output };
   }
 
@@ -173,13 +174,13 @@ export async function runFix({ gh, repo, number, ids = [], modelName, repoDir, e
   // Close the fixed findings and their threads.
   const threads = await loadThreads(gh, repo, number).catch(() => new Map());
   await resolveFindings({ gh, repo, number, state, threads, sha, resolutions: fixed.map((f) => ({ id: f.id, reason: f.note })) });
-  if (wt) await gh.updateComment(repo, wt.id, embedState(wt.body, state)).catch(() => {});
+  if (wt) await gh.updateComment(repo, wt.id, embedState(refreshOpenBlock(wt.body, state), state)).catch(() => {});
 
   const lines = [
-    `🔧 Pushed \`${sha.slice(0, 7)}\` to \`${pr.head}\`: ${output.summary}`,
+    `Pushed \`${sha.slice(0, 7)}\` to \`${pr.head}\`: ${output.summary}`,
     '',
-    ...fixed.map((f) => `- ✅ ${titles.get(f.id)}: ${f.note}`),
-    ...skipped.map((s) => `- ⏭️ ${titles.get(s.id)}: ${s.reason}`),
+    ...fixed.map((f) => `- Fixed **${titles.get(f.id)}**: ${f.note}`),
+    ...skipped.map((s) => `- Skipped **${titles.get(s.id)}**: ${s.reason}`),
   ];
   if (dropped.length) lines.push('', `Dropped changes to ${dropped.map((p) => `\`${p}\``).join(', ')}: the bot does not edit workflows.`);
   lines.push('', '<sub>Commits pushed by GitHub Actions do not start other workflows, so CI will not run on this commit by itself. Push again, or close and reopen the PR, to run CI; comment `/review` to review the fix.</sub>');
