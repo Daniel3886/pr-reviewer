@@ -32,14 +32,14 @@ export function openBlock(state) {
   const chat = all.filter((f) => f.source === 'chat');
   if (chat.length) {
     const n = chat.filter((f) => f.status === 'open').length;
-    lines.push('', `<details${n ? ' open' : ''}><summary>💬 Raised in discussion: ${chat.length} (${n} open)</summary>`, '');
+    lines.push('', `<details${n ? ' open' : ''}><summary>Raised in discussion: ${chat.length} (${n} open)</summary>`, '');
     for (const f of chat) {
       const where = `\`${f.path}${Number.isFinite(f.line) ? `:${f.line}` : ''}\``;
       const title = `${CATEGORY_LABEL[f.category] || 'Bug'}: ${oneLine(f.title)}`;
       const link = f.url ? ` · [thread](${f.url})` : '';
       lines.push(f.status === 'open'
-        ? `- ${ICON[f.severity] || '🟡'} **${title}** — ${where}${link}`
-        : `- ✅ ~~${title}~~ — ${where}${link}`);
+        ? `- **${f.severity}** · ${title} — ${where}${link}`
+        : `- ~~${title}~~ (resolved) — ${where}${link}`);
     }
     lines.push('', '</details>');
   }

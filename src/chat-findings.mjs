@@ -5,7 +5,7 @@
 // resolving by hand) treats them like any other finding.
 
 import { attachCommentIds, dedupe, findingId, openFindings, storeFindings } from './findings.mjs';
-import { ICON, buildReview, normalizeFindings, redactSecrets } from './format.mjs';
+import { buildReview, normalizeFindings, redactSecrets } from './format.mjs';
 import { postReview } from './review.mjs';
 
 export const MAX_CHAT_FINDINGS = 3;
@@ -19,7 +19,7 @@ export async function trackChatFindings({ gh, repo, number, headSha, state, raw,
       ...f,
       id: findingId(f, `${headSha}:chat`),
       source: 'chat',
-      body: `${f.body}\n\n<sub>💬 Raised while answering ${where}.</sub>`,
+      body: `${f.body}\n\n<sub>Raised while answering ${where}.</sub>`,
     }));
   const { fresh } = dedupe(withIds, openFindings(state));
   if (!fresh.length) return [];
@@ -39,14 +39,14 @@ export async function trackChatFindings({ gh, repo, number, headSha, state, raw,
   return built.findings;
 }
 
-// Adds a "📌 Tracked …" line to a chat reply, above its model footer.
+// Adds a "Tracked N new findings" line to a chat reply, above its model footer.
 export function withTrackedLine(body, tracked) {
   if (!tracked.length) return body;
   const items = tracked.map((f) => {
-    const label = `${ICON[f.severity] || '🟡'} \`${f.id}\` ${f.title.replace(/\s+/g, ' ').trim()}${Number.isFinite(f.line) ? ` (line ${f.line})` : ''}`;
+    const label = `${f.severity} · \`${f.id}\` ${f.title.replace(/\s+/g, ' ').trim()}${Number.isFinite(f.line) ? ` (line ${f.line})` : ''}`;
     return f.url ? `[${label}](${f.url})` : label;
   });
-  const line = `📌 Tracked ${tracked.length} new finding${tracked.length === 1 ? '' : 's'}: ${items.join(' · ')}`;
+  const line = `**Tracked ${tracked.length} new finding${tracked.length === 1 ? '' : 's'}:** ${items.join(' · ')}`;
   return /\n\n<sub>[^\n]*<\/sub>$/.test(body)
     ? body.replace(/\n\n(<sub>[^\n]*<\/sub>)$/, (_, sub) => `\n\n${line}\n\n${sub}`)
     : `${body}\n\n${line}`;

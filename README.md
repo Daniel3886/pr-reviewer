@@ -156,8 +156,8 @@ The model sees the thread, the diff hunk, the PR diff, its own earlier walkthrou
 While re-reading the code to answer a reply or an `/ask` question, the bot sometimes spots a separate problem. It doesn't leave that only in the reply text, where nothing would count it. For each one (at most 3 per answer):
 
 - It posts a new inline review comment on that line, marked *Raised while answering this discussion*, with a link back.
-- The reply ends with `📌 Tracked N new finding(s): …`, linking each new thread.
-- The walkthrough's `Open across all runs` count goes up straight away, and a **💬 Raised in discussion** list shows each one with its thread and status.
+- The reply ends with `Tracked N new finding(s): …`, linking each new thread.
+- The walkthrough's `Open across all runs` count goes up straight away, and a **Raised in discussion** list shows each one with its thread and status.
 - From then on it's an ordinary finding: the next push can resolve it automatically, `/fix` can fix it, resolving its thread by hand closes it, and `block_on_severity` counts it. The **PR Reviewer** check picks it up on the next review, since the chat job can't publish checks.
 
 Problems that repeat an open finding are dropped, the same way reviews drop them.

@@ -136,7 +136,7 @@ function trackingGh({ existing = [] } = {}) {
 }
 const NEW = { path: 'a.js', line: 7, severity: 'major', category: 'security', title: 'Cache restored from untrusted branch', body: 'Drop the cache.' };
 
-test('a new problem raised in a reply gets its own thread, the 📌 line and a walkthrough update', async () => {
+test('a new problem raised in a reply gets its own thread, the tracked line and a walkthrough update', async () => {
   const gh = trackingGh();
   const model = async () => ({ output: { reply: 'Fixed. One more: the cache on line 7.', resolve_thread: true, new_findings: [NEW] }, usage: {} });
   const r = await runChat({ gh, repo: 'o/r', number: 5, kind: 'thread', reviewCommentId: 101, repoDir: '/tmp', env: {}, botLogins: [BOT], post: true, modelRunner: model, modelName: 'haiku' });
@@ -150,7 +150,7 @@ test('a new problem raised in a reply gets its own thread, the 📌 line and a w
   assert.match(review.comments[0].body, /Raised while answering \[this discussion\]\(https:\/\/x\/c\/100\)/);
 
   const reply = gh.log.find((l) => l[0] === 'reply')[2];
-  assert.match(reply, /📌 Tracked 1 new finding: \[🟠 `f[0-9a-f]{8}` Cache restored from untrusted branch \(line 7\)\]\(https:\/\/x\/c\/500\)\n\n<sub>/);
+  assert.match(reply, /\*\*Tracked 1 new finding:\*\* \[major · `f[0-9a-f]{8}` Cache restored from untrusted branch \(line 7\)\]\(https:\/\/x\/c\/500\)\n\n<sub>/);
 
   const update = gh.log.filter((l) => l[0] === 'update').at(-1)[2];
   const saved = parseState(update);
@@ -159,8 +159,8 @@ test('a new problem raised in a reply gets its own thread, the 📌 line and a w
   assert.equal(added.commentId, 500);
   assert.equal(saved.findings.find((f) => f.id === 'f00000001').status, 'resolved');
   assert.match(update, /\*\*Open across all runs:\*\* 1 \(🟠 1\) · ✅ 1 resolved/);
-  assert.match(update, /💬 Raised in discussion: 1 \(1 open\)/);
-  assert.match(update, /- 🟠 \*\*Security: Cache restored from untrusted branch\*\* — `a.js:7` · \[thread\]\(https:\/\/x\/c\/500\)/);
+  assert.match(update, /Raised in discussion: 1 \(1 open\)/);
+  assert.match(update, /- \*\*major\*\* · Security: Cache restored from untrusted branch — `a.js:7` · \[thread\]\(https:\/\/x\/c\/500\)/);
   assert.equal(update.match(/<!-- open:start -->/g).length, 1);
 });
 
@@ -186,7 +186,7 @@ test('/ask answers track new findings too, and the prompt lists the open ones', 
   const r = await runChat({ gh, repo: 'o/r', number: 5, kind: 'ask', question: 'why?', repoDir: '/tmp', env: {}, botLogins: [BOT], post: true, modelRunner: model, modelName: 'haiku' });
   assert.match(prompt, /Findings already open[^\n]*\n- `f00000001` major · `a.js:3` null check/);
   assert.equal(r.tracked.length, 1);
-  assert.match(gh.log.find((l) => l[0] === 'comment')[1], /📌 Tracked 1 new finding/);
+  assert.match(gh.log.find((l) => l[0] === 'comment')[1], /Tracked 1 new finding/);
   assert.match(gh.log.find((l) => l[0] === 'review')[1].comments[0].body, /a `\/ask` question/);
   assert.ok(CHAT_SCHEMA.properties.new_findings);
 });
