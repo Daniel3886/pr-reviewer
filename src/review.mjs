@@ -5,7 +5,7 @@ import { resolveModel } from './command.mjs';
 import { DEFAULT_IGNORE, loadConfig } from './config.mjs';
 import { annotateDiff, filterDiff, parseDiff, relocate, touchesAdded } from './diff.mjs';
 import { buildReview, normalizeFindings, redactSecrets, redactText } from './format.mjs';
-import { dedupe, findingId, loadThreads, openFindings, resolveFindings, storeFindings, syncResolvedByHumans } from './findings.mjs';
+import { attachCommentIds, dedupe, findingId, loadThreads, openFindings, resolveFindings, storeFindings, syncResolvedByHumans } from './findings.mjs';
 import { loadGuidelines } from './guidelines.mjs';
 import { loadLearnings } from './learnings.mjs';
 import { checksToEvaluate, evaluate, publishCheck } from './premerge.mjs';
@@ -189,14 +189,7 @@ export async function runReview({ gh, repo, number, modelName, focus, full = fal
       if (built.findings.length) {
         const posted = await postReview(gh, repo, number, built.request);
         // Remember which review comment holds each finding, for thread replies and resolving.
-        if (posted?.id && built.inlineCount) {
-          const comments = await gh.listReviewCommentsForReview(repo, number, posted.id).catch(() => []);
-          for (const c of comments) {
-            const id = c.body?.match(/<!-- prr:(f[0-9a-f]{8}) -->/)?.[1];
-            const f = built.findings.find((x) => x.id === id);
-            if (f) f.commentId = c.id;
-          }
-        }
+        if (built.inlineCount) await attachCommentIds(gh, repo, number, posted, built.findings);
       }
       if (resolutions.length && !threads.size) threads = await loadThreads(gh, repo, number).catch(() => new Map());
       resolvedNow = await resolveFindings({ gh, repo, number, state: nextState, resolutions, threads, sha: pr.headSha });

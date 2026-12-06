@@ -56,6 +56,8 @@ Each finding gets a stable id, and the walkthrough remembers it along with its r
 
 In chat, if the bot re-checks the code and agrees the point is fixed or wrong, it resolves the thread itself. A developer simply disagreeing isn't enough. `/review resolve` closes every open thread the bot started.
 
+If the bot notices a new problem while answering in chat, it tracks it as a finding rather than leaving it in the reply text. See [New problems found in chat](#new-problems-found-in-chat).
+
 ## Pre-merge checks
 
 Every review publishes a GitHub check named **PR Reviewer**. In branch protection, make it required to block merging. The model evaluates each check against the whole PR, and the results are shown in the walkthrough and in the check run.
@@ -147,7 +149,18 @@ The bot remembers your team's conventions and applies them to every later review
 
 On PRs from forks, only `/ask` in the PR conversation works. GitHub gives workflows no secrets for review-comment events on fork PRs, so the bot ignores replies in its threads and `/ask` review comments there.
 
-The model sees the thread, the diff hunk, the PR diff, and its own earlier walkthrough summary. With Claude models it can also open any file in the repo. Chat uses `chat_model` from the config if set, otherwise `default_model`. Replies run in their own job, so they don't wait behind a running review.
+The model sees the thread, the diff hunk, the PR diff, its own earlier walkthrough summary and the findings that are still open. With Claude models it can also open any file in the repo. Chat uses `chat_model` from the config if set, otherwise `default_model`. Replies run in their own job, so they don't wait behind a running review.
+
+### New problems found in chat
+
+While re-reading the code to answer a reply or an `/ask` question, the bot sometimes spots a separate problem. It doesn't leave that only in the reply text, where nothing would count it. For each one (at most 3 per answer):
+
+- It posts a new inline review comment on that line, marked *Raised while answering this discussion*, with a link back.
+- The reply ends with `📌 Tracked N new finding(s): …`, linking each new thread.
+- The walkthrough's `Open across all runs` count goes up straight away, and a **💬 Raised in discussion** list shows each one with its thread and status.
+- From then on it's an ordinary finding: the next push can resolve it automatically, `/fix` can fix it, resolving its thread by hand closes it, and `block_on_severity` counts it. The **PR Reviewer** check picks it up on the next review, since the chat job can't publish checks.
+
+Problems that repeat an open finding are dropped, the same way reviews drop them.
 
 ## What the reviewer checks
 

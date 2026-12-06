@@ -45,6 +45,20 @@ export function dedupe(findings, open) {
   return { fresh, duplicates };
 }
 
+// Copies the review-comment id (and link) onto each posted finding, matched by its prr marker.
+export async function attachCommentIds(gh, repo, number, posted, findings) {
+  if (!posted?.id) return;
+  const comments = await gh.listReviewCommentsForReview(repo, number, posted.id).catch(() => []);
+  for (const c of comments) {
+    const id = c.body?.match(/<!-- prr:(f[0-9a-f]{8}) -->/)?.[1];
+    const f = findings.find((x) => x.id === id);
+    if (f) {
+      f.commentId = c.id;
+      if (c.html_url) f.url = c.html_url;
+    }
+  }
+}
+
 export function openFindings(state) {
   return (state?.findings || []).filter((f) => f.status === 'open');
 }
@@ -53,6 +67,7 @@ export function storeFindings(state, fresh, sha) {
   const added = fresh.map((f) => ({
     id: f.id, path: f.path, line: f.line, title: f.title, severity: f.severity, category: f.category,
     status: 'open', commentId: f.commentId ?? null, sha,
+    ...(f.source ? { source: f.source } : {}), ...(f.url ? { url: f.url } : {}),
   }));
   state.findings = [...(state.findings || []), ...added].slice(-MAX_STORED);
   return state;
