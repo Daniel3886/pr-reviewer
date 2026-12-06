@@ -20,7 +20,7 @@ export const CHAT_SCHEMA = {
   additionalProperties: false,
   required: ['reply'],
   properties: {
-    reply: { type: 'string', description: 'Your answer, in GitHub markdown. Concise: a few short paragraphs at most.' },
+    reply: { type: 'string', description: 'Your answer, in GitHub markdown. Lead with the verdict. About 120 words or fewer unless the question needs a code snippet or a multi-step explanation.' },
     learning: {
       type: 'string',
       description: 'A lasting team convention or preference stated in the LATEST message by the developer, written as one standalone rule for future reviews (e.g. "Use Instant instead of Date for timestamps"). Empty string if the message states none.',
@@ -34,7 +34,11 @@ export const CHAT_SCHEMA = {
 
 export const CHAT_SYSTEM = `You are PR Reviewer, an expert code reviewer answering a developer inside a GitHub pull request.
 
-- Answer the latest message directly and concisely. Use code snippets or a \`suggestion\` block only when they help.
+- Answer the latest message directly. Lead with the verdict in the first sentence ("You're right, …",
+  "This is still a bug: …", "Yes, …"), then give only the reasons that support it.
+- Keep replies short: about 120 words or fewer. Go longer only when the question needs it, for example a code
+  snippet or a multi-step explanation. No preamble, no restating the question, no closing summary.
+- Use code snippets or a \`suggestion\` block only when they help.
 - When the discussion is about one of your review findings, re-check the code before answering. If the
   developer is right, say so plainly and withdraw the point. If they are wrong, explain why with specifics.
 - You can read any file in the repository (the working directory is the PR head) and the PR diff.

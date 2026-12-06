@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatThread, isBotThreadRoot, runChat } from '../src/chat.mjs';
+import { CHAT_SCHEMA, CHAT_SYSTEM, formatThread, isBotThreadRoot, runChat } from '../src/chat.mjs';
 import { parseAsk } from '../src/command.mjs';
 import { decide } from '../src/gate.mjs';
 
@@ -105,4 +105,11 @@ test('chat resolves the thread when the bot withdraws the point', async () => {
   const gh2 = fakeGh();
   await runChat({ gh: gh2, repo: 'o/r', number: 5, kind: 'thread', reviewCommentId: 101, repoDir: '/tmp', env: {}, botLogins: [BOT], post: true, modelRunner: async () => ({ output: { reply: 'No, still a bug.', resolve_thread: false }, usage: {} }), modelName: 'haiku' });
   assert.ok(!gh2.log.some((l) => l[0] === 'resolve'));
+});
+
+test('chat prompt asks for short replies that lead with the verdict', () => {
+  assert.match(CHAT_SYSTEM, /120 words or fewer/);
+  assert.match(CHAT_SYSTEM, /Lead with the verdict/);
+  assert.match(CHAT_SYSTEM, /code\s+snippet or a multi-step explanation/);
+  assert.match(CHAT_SCHEMA.properties.reply.description, /120 words/);
 });
