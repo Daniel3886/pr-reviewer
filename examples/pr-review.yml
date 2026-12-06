@@ -1,4 +1,9 @@
 # Copy to .github/workflows/pr-review.yml in any repo you want reviewed.
+# It uses the published action at `@v1`, which gets fixes but no breaking changes.
+# To run your own copy instead, replace Daniel3886/pr-reviewer with your repo.
+#
+# Secrets: CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) or ANTHROPIC_API_KEY
+# for Claude models, OPENROUTER_API_KEY for other models.
 #
 # Automatic: every non-draft PR is reviewed when it opens, is marked ready, or gets new commits
 #            (only the new commits are reviewed after the first time).
@@ -41,7 +46,7 @@ jobs:
       full: ${{ steps.gate.outputs.full }}
     steps:
       - id: gate
-        uses: __ACTION_REPO__/gate@main
+        uses: Daniel3886/pr-reviewer/gate@v1
 
   # Runs the PR's tests and linters. This executes PR code, so this job gets
   # no secrets and a read-only token.
@@ -54,7 +59,7 @@ jobs:
       contents: read
       pull-requests: read
     steps:
-      - uses: __ACTION_REPO__/checks@main
+      - uses: Daniel3886/pr-reviewer/checks@v1
         with:
           pr_number: ${{ needs.gate.outputs.pr_number }}
 
@@ -74,7 +79,7 @@ jobs:
       checks: write          # publish the "PR Reviewer" check run
       actions: read          # download the checks artifact
     steps:
-      - uses: __ACTION_REPO__@main
+      - uses: Daniel3886/pr-reviewer@v1
         with:
           pr_number: ${{ needs.gate.outputs.pr_number }}
           model: ${{ needs.gate.outputs.model }}
@@ -82,6 +87,7 @@ jobs:
           full: ${{ needs.gate.outputs.full }}
           comment_id: ${{ needs.gate.outputs.comment_id }}
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           openrouter_api_key: ${{ secrets.OPENROUTER_API_KEY }}
 
   # Answers /ask, replies in the bot's review threads, and runs /review resolve.
@@ -96,7 +102,7 @@ jobs:
       pull-requests: write
       issues: write
     steps:
-      - uses: __ACTION_REPO__@main
+      - uses: Daniel3886/pr-reviewer@v1
         with:
           action: ${{ needs.gate.outputs.action }}
           pr_number: ${{ needs.gate.outputs.pr_number }}
@@ -105,6 +111,7 @@ jobs:
           model: ${{ needs.gate.outputs.model }}
           focus: ${{ needs.gate.outputs.focus }}
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           openrouter_api_key: ${{ secrets.OPENROUTER_API_KEY }}
 
   # /fix: Claude edits the PR branch (Edit/Write only, no shell) and the bot pushes a commit.
@@ -122,7 +129,7 @@ jobs:
       pull-requests: write
       issues: write
     steps:
-      - uses: __ACTION_REPO__@main
+      - uses: Daniel3886/pr-reviewer@v1
         with:
           action: fix
           pr_number: ${{ needs.gate.outputs.pr_number }}
@@ -130,3 +137,4 @@ jobs:
           model: ${{ needs.gate.outputs.model }}
           focus: ${{ needs.gate.outputs.focus }}
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}

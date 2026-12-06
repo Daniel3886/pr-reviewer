@@ -8,14 +8,14 @@ inputs:
     description: Token used to read config and state, react, and edit the walkthrough.
     default: ${{ github.token }}
   trigger:
-    description: Comment prefix for commands.
+    description: Comment prefix for review commands (replaces /review; /ask, /learn and /fix keep their names).
     default: /review
   allowed_associations:
     description: Comma-separated roles allowed to run commands or get automatic reviews.
     default: OWNER,MEMBER,COLLABORATOR
 
 outputs:
-  action:     { description: "review, chat, ask, or none", value: "${{ steps.gate.outputs.action }}" }
+  action:     { description: "review, chat, ask, resolve, fix, or none (pause, resume, help and /learn are handled in the gate and give none)", value: "${{ steps.gate.outputs.action }}" }
   pr_number:  { description: PR number,          value: "${{ steps.gate.outputs.pr_number }}" }
   comment_id: { description: Triggering comment, value: "${{ steps.gate.outputs.comment_id }}" }
   review_comment_id: { description: Triggering review comment, value: "${{ steps.gate.outputs.review_comment_id }}" }

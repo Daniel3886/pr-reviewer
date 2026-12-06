@@ -1,22 +1,31 @@
 #!/usr/bin/env bash
 # Enable the PR reviewer on a repo you own or administer.
 #
-#   ./scripts/install.sh owner/repo [action-repo]
+#   ./scripts/install.sh owner/repo [action-repo[@ref]]
 #
 # - Opens a PR on owner/repo that adds .github/workflows/pr-review.yml
-# - Sets CLAUDE_CODE_OAUTH_TOKEN / OPENROUTER_API_KEY repo secrets from your
-#   environment if they are set (nothing is printed or written to disk).
+# - Sets the CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY and OPENROUTER_API_KEY
+#   repo secrets from this shell's environment if they are set (nothing is
+#   printed or written to disk). Export them in the same terminal first.
 #
-# action-repo defaults to <your-gh-login>/pr-reviewer.
+# action-repo defaults to Daniel3886/pr-reviewer and the ref to v1. Pass your own
+# copy (e.g. you/pr-reviewer or you/pr-reviewer@main) to run that instead.
+# Needs the GitHub CLI, logged in (gh auth login).
 set -euo pipefail
 
-TARGET="${1:?usage: install.sh owner/repo [action-repo]}"
-ACTION_REPO="${2:-$(gh api user --jq .login)/pr-reviewer}"
+TARGET="${1:?usage: install.sh owner/repo [action-repo[@ref]]}"
+ACTION="${2:-Daniel3886/pr-reviewer}"
+ACTION_REPO="${ACTION%@*}"
+ACTION_REF="v1"
+[[ "$ACTION" == *@* ]] && ACTION_REF="${ACTION##*@}"
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 BRANCH="pr-review-setup"
 PATH_IN_REPO=".github/workflows/pr-review.yml"
 
-content="$(sed "s#__ACTION_REPO__#${ACTION_REPO}#" "$HERE/examples/pr-review.yml")"
+# The example uses Daniel3886/pr-reviewer@v1; older copies used __ACTION_REPO__@main.
+content="$(sed -e "s#Daniel3886/pr-reviewer\([^@]*\)@v1#${ACTION_REPO}\1@${ACTION_REF}#" \
+               -e "s#__ACTION_REPO__\([^@]*\)@main#${ACTION_REPO}\1@${ACTION_REF}#" \
+               "$HERE/examples/pr-review.yml")"
 
 default_branch="$(gh api "repos/$TARGET" --jq .default_branch)"
 base_sha="$(gh api "repos/$TARGET/git/ref/heads/$default_branch" --jq .object.sha)"
@@ -34,16 +43,36 @@ else
   gh api "${args[@]}" >/dev/null
   gh pr create -R "$TARGET" --base "$default_branch" --head "$BRANCH" \
     --title "Add PR review workflow" \
-    --body "Adds \`/review\` PR comments powered by [$ACTION_REPO](https://github.com/$ACTION_REPO). Comment \`/review model=opus\` on any PR to run it." \
+    --body "Adds automatic PR reviews and \`/review\` commands powered by [$ACTION_REPO](https://github.com/$ACTION_REPO) (\`$ACTION_REF\`). Comment \`/review help\` on any PR for the commands." \
     || echo "(PR may already exist)"
 fi
 
-if [[ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]]; then
-  gh secret set CLAUDE_CODE_OAUTH_TOKEN -R "$TARGET" --body "$CLAUDE_CODE_OAUTH_TOKEN"
-else
-  echo "CLAUDE_CODE_OAUTH_TOKEN not in env: run 'gh secret set CLAUDE_CODE_OAUTH_TOKEN -R $TARGET' (value from 'claude setup-token')."
+# Secrets go to gh on stdin, so they never appear in the process list.
+set_secret() {
+  local name="$1"
+  if [[ -n "${!name:-}" ]]; then
+    printf '%s' "${!name}" | gh secret set "$name" -R "$TARGET"
+    return 0
+  fi
+  return 1
+}
+
+claude_ok=0
+set_secret CLAUDE_CODE_OAUTH_TOKEN && claude_ok=1
+set_secret ANTHROPIC_API_KEY && claude_ok=1
+set_secret OPENROUTER_API_KEY || true
+
+if [[ "$claude_ok" == 0 ]]; then
+  cat <<EOF
+
+Neither CLAUDE_CODE_OAUTH_TOKEN nor ANTHROPIC_API_KEY is set in this shell, so no
+Claude secret was added. Claude models won't work until you add one:
+
+  gh secret set CLAUDE_CODE_OAUTH_TOKEN -R $TARGET   # paste the token from 'claude setup-token'
+  # or
+  gh secret set ANTHROPIC_API_KEY -R $TARGET
+
+(An export only reaches commands run in the same terminal session.)
+EOF
 fi
-if [[ -n "${OPENROUTER_API_KEY:-}" ]]; then
-  gh secret set OPENROUTER_API_KEY -R "$TARGET" --body "$OPENROUTER_API_KEY"
-fi
-echo "Done: $TARGET"
+echo "Done: $TARGET. Check the secrets with: gh secret list -R $TARGET"
