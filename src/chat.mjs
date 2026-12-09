@@ -14,7 +14,7 @@ import { loadThreads, mergeFindings, openFindings, resolveOrDefer } from './find
 import { MAX_CHAT_FINDINGS, trackChatFindings, withTrackedLine } from './chat-findings.mjs';
 import { parseDiff } from './diff.mjs';
 import { refreshOpenBlock } from './walkthrough.mjs';
-import { addLearning, loadLearnings } from './learnings.mjs';
+import { learnedNote, loadLearnings, normalizeRule } from './learnings.mjs';
 import { FINDING, learningsSection } from './prompt.mjs';
 import { embedState, findWalkthrough } from './state.mjs';
 
@@ -98,7 +98,7 @@ export async function runChat({ gh, repo, number, kind, reviewCommentId, questio
   const { comment: wt, state } = await findWalkthrough(gh, repo, number, botLogins);
   const summary = wt?.body.match(/### Summary\n\n([\s\S]*?)\n\n/)?.[1];
   if (summary) parts.push(`## Your earlier summary of this PR\n${summary}`);
-  const learnings = config.learnings.enabled ? await loadLearnings(gh, repo, pr.baseSha, botLogins, config.learnings.max_chars).catch(() => []) : [];
+  const learnings = config.learnings.enabled ? await loadLearnings(gh, repo, pr.baseSha, botLogins, config.learnings.max_chars, number).catch(() => []) : [];
   if (learnings.length) parts.push(learningsSection(learnings));
   const open = openFindings(state);
   if (open.length) {
@@ -106,10 +106,8 @@ export async function runChat({ gh, repo, number, kind, reviewCommentId, questio
   }
 
   let root = null;
-  let asker = null;
   if (kind === 'thread') {
     const trigger = await gh.getReviewComment(repo, reviewCommentId);
-    asker = trigger.user?.login;
     const rootId = trigger.in_reply_to_id || trigger.id;
     root = rootId === trigger.id ? trigger : await gh.getReviewComment(repo, rootId);
     const thread = await loadThread(gh, repo, number, rootId);
@@ -146,11 +144,8 @@ export async function runChat({ gh, repo, number, kind, reviewCommentId, questio
 
   let learned = null;
   if (post && config.learnings.enabled && output.learning?.trim()) {
-    const { added, issue } = await addLearning(gh, repo, botLogins, output.learning, `#${number}${asker ? `, ${asker}` : ''}`).catch(() => ({ added: false }));
-    if (added) {
-      learned = output.learning.trim();
-      body = body.replace(/\n\n<sub>/, () => `\n\nLearned for future reviews: _${learned}_${issue?.html_url ? ` ([edit](${issue.html_url}))` : ''}\n\n<sub>`);
-    }
+    learned = normalizeRule(redactText(output.learning, secrets));
+    if (learned) body = body.replace(/\n\n<sub>/, () => `\n\n${learnedNote(learned)}\n\n<sub>`);
   }
 
   // New problems raised in this answer become tracked findings with their own threads.

@@ -14,7 +14,7 @@
 #            /review help            list commands
 #            /review resolve         resolve all of the bot's open threads
 #            /ask <question>         ask about the PR (or just reply in a review thread)
-#            /learn <rule>           teach a convention
+#            /learn <rule>           teach a convention (the reply gives the line for .github/pr-review-learnings.md)
 #            /fix                    commit fixes for open findings (/fix in a thread: just that one)
 name: PR review
 

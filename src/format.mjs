@@ -1,4 +1,5 @@
 import { canComment, linesText, relocate } from './diff.mjs';
+import { neutralizeMarkers } from './learnings.mjs';
 import { CATEGORIES, SEVERITIES } from './prompt.mjs';
 
 export const ICON = { critical: '🔴', major: '🟠', minor: '🟡', nit: '⚪' };
@@ -91,7 +92,7 @@ export function checksSection(checks) {
 
 export function redactSecrets(request, secrets) {
   const list = secrets.filter((s) => typeof s === 'string' && s.length >= 8);
-  const clean = (s) => list.reduce((acc, sec) => acc.split(sec).join('[REDACTED]'), s);
+  const clean = (s) => neutralizeMarkers(list.reduce((acc, sec) => acc.split(sec).join('[REDACTED]'), s));
   request.body = clean(request.body);
   for (const c of request.comments || []) c.body = clean(c.body);
 }

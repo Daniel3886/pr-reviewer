@@ -20,7 +20,7 @@ Pull request review in the style of CodeRabbit. You pick the model.
 /review help                              # list commands
 /review resolve                           # resolve all of the bot's open threads
 /ask why is this cache keyed by user?     # ask about the PR
-/learn Use Instant, never Date            # teach a convention every later review follows
+/learn Use Instant, never Date            # teach a convention (this PR now, every PR once committed)
 /fix                                      # commit fixes for all open findings (/fix in a thread: just that one)
 ```
 
@@ -134,12 +134,13 @@ Limits and safety:
 
 ## Learnings
 
-The bot remembers your team's conventions and applies them to every later review and chat:
+The bot remembers your team's conventions and applies them to later reviews and chat. It never opens an issue or pushes a commit for them:
 
-- **`/learn <rule>`** in a PR comment adds a rule straight away.
-- **From chat:** if your reply states a lasting convention ("we never use field injection here"), the bot saves it as a rule and says so in its answer.
-- **Where they live:** one issue in the repo, **PR Reviewer learnings**, labelled `pr-reviewer-learnings`. Edit the list to change the rules, or close the issue to drop them all. The bot only trusts that issue if it opened it.
-- **Committed rules:** `.github/pr-review-learnings.md` on the base branch is read as well, one `- rule` per line.
+- **`/learn <rule>`** in a PR comment: the bot replies with the rule, and it applies to the rest of that PR straight away.
+- **From chat:** if your reply states a lasting convention ("we never use field injection here"), the bot adds the same note to its answer.
+- **Keeping a rule:** each note gives the exact line to add to `.github/pr-review-learnings.md`. Once that file is on the base branch, its rules apply to every PR. Edit or delete lines there to change them. The file goes through normal review like any other change.
+- **Where the PR's rules come from:** a hidden marker in the bot's own reply. Markers in anyone else's comments are ignored, and the bot strips markers from model-written text, so a PR can't plant one.
+- **Upgrading:** older versions kept rules in a **PR Reviewer learnings** issue. An open one opened by the bot is still read, but nothing writes to it any more. Move its rules into the file, then close it and delete the `pr-reviewer-learnings` label.
 - **In the review:** the model must not flag code that follows a learning, and flags changed code that breaks one under the Guidelines category. The walkthrough shows `Applied N learnings`.
 - **Turning it off:** set `learnings.enabled` to `false`.
 

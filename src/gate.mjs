@@ -4,7 +4,7 @@
 
 import { isBotThreadRoot } from './chat.mjs';
 import { parseAsk, parseCommand, parseFix, parseLearn } from './command.mjs';
-import { addLearning } from './learnings.mjs';
+import { learnedNote, normalizeRule } from './learnings.mjs';
 import { loadConfig } from './config.mjs';
 import { globToRegExp } from './diff.mjs';
 import { embedState, findWalkthrough, statusBlock, upsertWalkthrough, withStatus, WALKTHROUGH_MARKER } from './state.mjs';
@@ -87,9 +87,7 @@ export async function decide({ eventName, event, repo, gh, allowed, trigger = '/
 
 export async function handleControl({ action, gh, repo, number, commentId, botLogins, text, author }) {
   if (action === 'learn') {
-    const { added, issue } = await addLearning(gh, repo, botLogins, text, `#${number}${author ? `, ${author}` : ''}`);
-    const where = issue?.html_url ? ` ([all learnings](${issue.html_url}))` : '';
-    await gh.comment(repo, number, added ? `Learned: _${text}_${where}` : `Already known: _${text}_${where}`);
+    await gh.comment(repo, number, learnedNote(normalizeRule(text)));
   } else if (action === 'help') {
     await gh.comment(repo, number, helpText());
   } else {
