@@ -123,7 +123,7 @@ export async function runReview({ gh, repo, number, modelName, focus, full = fal
       }),
       config.walkthrough?.linked_issues === false ? [] : loadLinkedIssues(gh, repo, pr),
       gh.listLabels(repo).then((ls) => ls.map((l) => l.name)).catch(() => []),
-      config.learnings.enabled ? loadLearnings(gh, repo, pr.baseSha, botLogins, config.learnings.max_chars).catch(() => []) : [],
+      config.learnings.enabled ? loadLearnings(gh, repo, pr.baseSha, botLogins, config.learnings.max_chars, number).catch(() => []) : [],
     ]);
     if (learnings.length) onStatus(`Learnings: ${learnings.length}`);
     if (guidelines.length) onStatus(`Guidelines: ${guidelines.map((g) => g.path).join(', ')}`);

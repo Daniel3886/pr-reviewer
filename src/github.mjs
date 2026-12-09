@@ -108,18 +108,6 @@ export class GitHub {
     return this.paginate(`/repos/${repo}/issues?state=open&labels=${encodeURIComponent(label)}`, 3);
   }
 
-  createIssue(repo, issue) {
-    return this.request('POST', `/repos/${repo}/issues`, { body: issue });
-  }
-
-  updateIssue(repo, number, fields) {
-    return this.request('PATCH', `/repos/${repo}/issues/${number}`, { body: fields });
-  }
-
-  createLabel(repo, name, color, description) {
-    return this.request('POST', `/repos/${repo}/labels`, { body: { name, color, description } });
-  }
-
   createCheckRun(repo, body) {
     return this.request('POST', `/repos/${repo}/check-runs`, { body });
   }
