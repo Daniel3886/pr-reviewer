@@ -109,6 +109,18 @@ test('chat resolves the thread when the bot withdraws the point', async () => {
   assert.ok(!gh2.log.some((l) => l[0] === 'resolve'));
 });
 
+test('chat hands a thread it cannot resolve to the threads job', async () => {
+  const gh = fakeGh();
+  const graphql = gh.graphql;
+  gh.graphql = async (q, v) => {
+    if (q.startsWith('mutation')) throw new Error('Resource not accessible by integration');
+    return graphql(q, v);
+  };
+  const model = async () => ({ output: { reply: 'Right, withdrawn.', resolve_thread: true }, usage: {} });
+  const r = await runChat({ gh, repo: 'o/r', number: 5, kind: 'thread', reviewCommentId: 101, repoDir: '/tmp', env: {}, botLogins: [BOT], post: true, modelRunner: model, modelName: 'haiku' });
+  assert.deepEqual(r.pendingThreads, ['T100']);
+});
+
 test('chat prompt asks for short replies that lead with the verdict', () => {
   assert.match(CHAT_SYSTEM, /120 words or fewer/);
   assert.match(CHAT_SYSTEM, /Lead with the verdict/);

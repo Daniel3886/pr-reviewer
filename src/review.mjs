@@ -184,6 +184,7 @@ export async function runReview({ gh, repo, number, modelName, focus, full = fal
     const openIds = new Set(open.map((f) => f.id));
     const resolutions = (review.resolved_findings || []).filter((r) => openIds.has(r.id));
     let resolvedNow = [];
+    const pendingThreads = [];
 
     if (post) {
       if (built.findings.length) {
@@ -192,7 +193,7 @@ export async function runReview({ gh, repo, number, modelName, focus, full = fal
         if (built.inlineCount) await attachCommentIds(gh, repo, number, posted, built.findings);
       }
       if (resolutions.length && !threads.size) threads = await loadThreads(gh, repo, number).catch(() => new Map());
-      resolvedNow = await resolveFindings({ gh, repo, number, state: nextState, resolutions, threads, sha: pr.headSha });
+      resolvedNow = await resolveFindings({ gh, repo, number, state: nextState, resolutions, threads, sha: pr.headSha, pending: pendingThreads });
       if (resolvedNow.length) onStatus(`Resolved ${resolvedNow.length} finding(s) fixed by this push`);
     } else {
       nextState.findings = structuredClone(state?.findings || []);
@@ -226,7 +227,7 @@ export async function runReview({ gh, repo, number, modelName, focus, full = fal
         await gh.addLabels(repo, number, review.walkthrough.suggested_labels).catch(() => {});
       }
     }
-    return { ...built, review, resolved, walkthrough, usage, resolvedNow, duplicates, state: nextState, premerge };
+    return { ...built, review, resolved, walkthrough, usage, resolvedNow, pendingThreads, duplicates, state: nextState, premerge };
   } catch (e) {
     if (post && wt) {
       await gh.updateComment(repo, wt.id, withStatus(wt.body, `> ❌ Review of \`${pr.headSha.slice(0, 7)}\` failed: ${String(e.message).split('\n')[0].slice(0, 200)}`)).catch(() => {});
