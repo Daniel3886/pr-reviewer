@@ -1,0 +1,46 @@
+name: permission probe
+on: pull_request
+permissions: {}
+env:
+  REPO: ${{ github.repository }}
+  PR: ${{ github.event.number }}
+jobs:
+  comment-issues-write-pr-read:
+    runs-on: ubuntu-latest
+    permissions: { issues: write, pull-requests: read }
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - run: gh api -X POST "repos/$REPO/issues/$PR/comments" -f body='probe A' >/dev/null && echo "PROBE comment(issues:write, pr:read)=OK" || echo "PROBE comment(issues:write, pr:read)=FAIL"
+  comment-pr-write:
+    runs-on: ubuntu-latest
+    permissions: { pull-requests: write }
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - run: gh api -X POST "repos/$REPO/issues/$PR/comments" -f body='probe B' >/dev/null && echo "PROBE comment(pr:write)=OK" || echo "PROBE comment(pr:write)=FAIL"
+  make-threads:
+    runs-on: ubuntu-latest
+    permissions: { pull-requests: write }
+    env: { GH_TOKEN: "${{ github.token }}" }
+    outputs:
+      t1: ${{ steps.t.outputs.t1 }}
+      t2: ${{ steps.t.outputs.t2 }}
+    steps:
+      - id: t
+        run: |
+          for i in 1 2; do gh api -X POST "repos/$REPO/pulls/$PR/comments" -f body="probe thread $i" -f commit_id="${{ github.event.pull_request.head.sha }}" -f path=.github/workflows/permission-probe.yml -F line=1 -f side=RIGHT >/dev/null; done
+          ids=$(gh api graphql -f query="{repository(owner:\"${REPO%/*}\",name:\"${REPO#*/}\"){pullRequest(number:$PR){reviewThreads(first:10){nodes{id}}}}}" --jq '.data.repository.pullRequest.reviewThreads.nodes[].id')
+          echo "t1=$(echo "$ids" | sed -n 1p)" >> "$GITHUB_OUTPUT"; echo "t2=$(echo "$ids" | sed -n 2p)" >> "$GITHUB_OUTPUT"
+  resolve-pr-write-contents-read:
+    needs: make-threads
+    runs-on: ubuntu-latest
+    permissions: { pull-requests: write, contents: read }
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - run: gh api graphql -f query='mutation{resolveReviewThread(input:{threadId:"${{ needs.make-threads.outputs.t1 }}"}){thread{isResolved}}}' && echo "PROBE resolve(pr:write, contents:read)=OK" || echo "PROBE resolve(pr:write, contents:read)=FAIL"
+  resolve-pr-write-contents-write:
+    needs: make-threads
+    runs-on: ubuntu-latest
+    permissions: { pull-requests: write, contents: write }
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - run: gh api graphql -f query='mutation{resolveReviewThread(input:{threadId:"${{ needs.make-threads.outputs.t2 }}"}){thread{isResolved}}}' && echo "PROBE resolve(pr:write, contents:write)=OK" || echo "PROBE resolve(pr:write, contents:write)=FAIL"
