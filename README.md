@@ -58,6 +58,8 @@ Each finding gets a stable id, and the walkthrough remembers it along with its r
 
 In chat, if the bot re-checks the code and agrees the point is fixed or wrong, it resolves the thread itself. A developer simply disagreeing isn't enough. `/review resolve` closes every open thread the bot started.
 
+GitHub only lets a token with `contents: write` resolve a thread, so the `threads` job in the [example workflow](examples/pr-review.yml) does the resolving for the review and chat jobs. A workflow copied before that job existed leaves those threads open even though the walkthrough counts them as resolved. Copy the example again to fix it.
+
 If the bot notices a new problem while answering in chat, it tracks it as a finding rather than leaving it in the reply text. See [New problems found in chat](#new-problems-found-in-chat).
 
 ## Pre-merge checks
@@ -331,7 +333,8 @@ This uses your `gh` login and your local `claude` login. `--run-checks` runs the
 ## Security model
 
 - Only commenters who are `OWNER`, `MEMBER` or `COLLABORATOR` can run commands or chat, and only PRs by them are reviewed automatically. Set this with `allowed_associations` on the gate action.
-- Only the `fix` job can write to the repo (`contents: write`). See [`/fix`](#fix) for how it is locked down.
+- Two jobs hold `contents: write`. The `fix` job needs it to push; see [`/fix`](#fix) for how it is locked down. The `threads` job needs it because GitHub won't let a token without it resolve a review thread. That job runs no model and checks out no code, and it only resolves threads the bot started. The review and chat jobs hand it the threads they couldn't resolve.
+- The gate job needs `pull-requests: write` to answer `/learn` and `/review help`, because GitHub won't let `issues: write` alone comment on a pull request.
 - PR code runs **only** in the `checks` job. That job has no secrets and a read-only token, and the environment of the command step is scrubbed. Its output reaches the review job only as size-limited data.
 - In the review job, Claude Code has read-only tools only (`Read`, `Grep`, `Glob`). The PR's `.claude/settings*.json`, `.mcp.json` and auto-loaded `CLAUDE.md` are ignored (`--setting-sources user --strict-mcp-config`). The base-branch copies of the guideline files are passed in explicitly instead.
 - The GitHub token is not passed to the model process. Secret values are redacted from the review text before it is posted.

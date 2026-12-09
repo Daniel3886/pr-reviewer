@@ -17,7 +17,7 @@ import { parseChecksFile, planChecks, runChecks, scrubEnv } from './checks.mjs';
 import { decide, handleControl } from './gate.mjs';
 import { GitHub } from './github.mjs';
 import { runChat } from './chat.mjs';
-import { resolveAllThreads } from './findings.mjs';
+import { parseThreadIds, resolveAllThreads, resolveBotThreads } from './findings.mjs';
 import { parseFixIds, runFix } from './fix.mjs';
 import { embedState, findWalkthrough } from './state.mjs';
 import { refreshOpenBlock } from './walkthrough.mjs';
@@ -113,7 +113,7 @@ async function actionChat() {
   const gh = new GitHub(env.GITHUB_TOKEN);
   const kind = env.ACTION === 'chat' ? 'thread' : 'ask';
   try {
-    await runChat({
+    const r = await runChat({
       gh, repo, number, kind,
       reviewCommentId: Number(env.REVIEW_COMMENT_ID) || null,
       question: env.FOCUS || '',
@@ -124,6 +124,7 @@ async function actionChat() {
       post: true,
       onStatus: console.log,
     });
+    setOutput('resolve_threads', r.pendingThreads.join(' '));
   } catch (e) {
     console.error(e);
     const msg = `Sorry, I couldn't answer: ${e.message.split('\n')[0].slice(0, 300)}`;
@@ -152,6 +153,14 @@ async function actionResolve() {
   if (env.COMMENT_ID) await gh.react(repo, env.COMMENT_ID, '+1');
 }
 
+// Runs in the threads job, the only one besides /fix with contents: write.
+async function actionResolveThreads() {
+  const env = process.env;
+  const ids = parseThreadIds(env.THREADS);
+  const n = await resolveBotThreads({ gh: new GitHub(env.GITHUB_TOKEN), repo: env.GITHUB_REPOSITORY, number: Number(env.PR_NUMBER), ids, botLogins: [ACTIONS_BOT] });
+  console.log(`Resolved ${n} of ${ids.length} deferred thread(s)`);
+}
+
 async function actionFix() {
   const env = process.env;
   const repo = env.GITHUB_REPOSITORY;
@@ -175,6 +184,7 @@ async function actionReview() {
   if (process.env.ACTION === 'fix') return actionFix();
   if (process.env.ACTION === 'chat' || process.env.ACTION === 'ask') return actionChat();
   if (process.env.ACTION === 'resolve') return actionResolve();
+  if (process.env.ACTION === 'resolve-threads') return actionResolveThreads();
   const env = process.env;
   const repo = env.GITHUB_REPOSITORY;
   const number = Number(env.PR_NUMBER);
@@ -193,6 +203,7 @@ async function actionReview() {
       onStatus: console.log,
     });
     if (!r.skipped) console.log(`Posted review: ${r.inlineCount} inline, ${r.outsideCount} outside the diff.`);
+    setOutput('resolve_threads', (r.pendingThreads || []).join(' '));
     if (env.COMMENT_ID) await gh.react(repo, env.COMMENT_ID, 'rocket');
   } catch (e) {
     console.error(e);

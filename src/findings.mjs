@@ -132,8 +132,25 @@ export async function resolveThread(gh, threadId) {
   await gh.graphql('mutation($id:ID!){ resolveReviewThread(input:{threadId:$id}){ thread{ id } } }', { id: threadId });
 }
 
+// GitHub only lets a token with contents: write resolve a thread, and the review and chat
+// jobs don't get that. A thread they can't resolve goes on `pending`; the threads job,
+// which runs no model, resolves it afterwards.
+export async function resolveOrDefer(gh, threadId, pending) {
+  try {
+    await resolveThread(gh, threadId);
+  } catch {
+    pending?.push(threadId);
+  }
+}
+
+const THREAD_ID = /^PRRT_[A-Za-z0-9_-]+$/;
+
+export function parseThreadIds(text) {
+  return [...new Set(String(text || '').split(/\s+/).filter((s) => THREAD_ID.test(s)))];
+}
+
 // Marks findings resolved; replies in and resolves their threads.
-export async function resolveFindings({ gh, repo, number, state, resolutions, threads, sha }) {
+export async function resolveFindings({ gh, repo, number, state, resolutions, threads, sha, pending }) {
   const byId = new Map(openFindings(state).map((f) => [f.id, f]));
   const done = [];
   for (const { id, reason } of resolutions) {
@@ -146,7 +163,7 @@ export async function resolveFindings({ gh, repo, number, state, resolutions, th
     const t = f.commentId ? threads?.get(f.commentId) : null;
     if (!t || t.isResolved) continue;
     await gh.replyToReviewComment(repo, number, f.commentId, `✅ Addressed in \`${sha.slice(0, 7)}\`${reason ? `: ${reason}` : '.'}`).catch(() => {});
-    await resolveThread(gh, t.threadId).catch(() => {});
+    await resolveOrDefer(gh, t.threadId, pending);
   }
   return done;
 }
@@ -156,12 +173,29 @@ function sameLogin(a, b) {
   return String(a).replace(/\[bot\]$/, '') === String(b).replace(/\[bot\]$/, '');
 }
 
+const isBotThread = (t, botLogins) => t.hasMarker && botLogins.some((b) => sameLogin(b, t.author));
+
+// Threads job: resolves the threads the review or chat job deferred. Ids arrive as job
+// outputs, so only threads the bot started are touched, never anyone else's.
+export async function resolveBotThreads({ gh, repo, number, ids, botLogins }) {
+  const wanted = new Set(ids);
+  if (!wanted.size) return 0;
+  const threads = await loadThreads(gh, repo, number);
+  let n = 0;
+  for (const t of threads.values()) {
+    if (!wanted.has(t.threadId) || t.isResolved || !isBotThread(t, botLogins)) continue;
+    await resolveThread(gh, t.threadId);
+    n++;
+  }
+  return n;
+}
+
 // /review resolve: close every open thread the bot started.
 export async function resolveAllThreads({ gh, repo, number, state, botLogins }) {
   const threads = await loadThreads(gh, repo, number);
   let n = 0;
   for (const t of threads.values()) {
-    if (t.isResolved || !t.hasMarker || !botLogins.some((b) => sameLogin(b, t.author))) continue;
+    if (t.isResolved || !isBotThread(t, botLogins)) continue;
     await resolveThread(gh, t.threadId);
     n++;
   }

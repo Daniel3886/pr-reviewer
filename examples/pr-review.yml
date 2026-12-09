@@ -34,8 +34,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read         # read .github/pr-review.json from the base branch
-      pull-requests: read
-      issues: write          # eyes reaction, pause/resume state in the walkthrough
+      pull-requests: write   # reply to /learn and /review help, pause/resume state in the walkthrough
+      issues: write          # eyes reaction
     outputs:
       action: ${{ steps.gate.outputs.action }}
       pr_number: ${{ steps.gate.outputs.pr_number }}
@@ -78,8 +78,11 @@ jobs:
       issues: write
       checks: write          # publish the "PR Reviewer" check run
       actions: read          # download the checks artifact
+    outputs:
+      resolve_threads: ${{ steps.review.outputs.resolve_threads }}
     steps:
-      - uses: Daniel3886/pr-reviewer@v1
+      - id: review
+        uses: Daniel3886/pr-reviewer@v1
         with:
           pr_number: ${{ needs.gate.outputs.pr_number }}
           model: ${{ needs.gate.outputs.model }}
@@ -90,19 +93,22 @@ jobs:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           openrouter_api_key: ${{ secrets.OPENROUTER_API_KEY }}
 
-  # Answers /ask, replies in the bot's review threads, and runs /review resolve.
+  # Answers /ask and replies in the bot's review threads.
   # Read-only on code, no PR code runs.
   chat:
     needs: gate
-    if: contains(fromJSON('["chat","ask","resolve"]'), needs.gate.outputs.action)
+    if: contains(fromJSON('["chat","ask"]'), needs.gate.outputs.action)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
       pull-requests: write
       issues: write
+    outputs:
+      resolve_threads: ${{ steps.chat.outputs.resolve_threads }}
     steps:
-      - uses: Daniel3886/pr-reviewer@v1
+      - id: chat
+        uses: Daniel3886/pr-reviewer@v1
         with:
           action: ${{ needs.gate.outputs.action }}
           pr_number: ${{ needs.gate.outputs.pr_number }}
@@ -114,8 +120,29 @@ jobs:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           openrouter_api_key: ${{ secrets.OPENROUTER_API_KEY }}
 
+  # Resolves review threads and runs /review resolve. GitHub only lets a token with
+  # contents: write resolve a thread, so this job runs no model and checks out no code.
+  # It only touches threads the bot started.
+  threads:
+    needs: [gate, review, chat]
+    if: always() && (needs.gate.outputs.action == 'resolve' || needs.review.outputs.resolve_threads != '' || needs.chat.outputs.resolve_threads != '')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write        # required by GitHub to resolve a review thread
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: Daniel3886/pr-reviewer@v1
+        with:
+          action: ${{ needs.gate.outputs.action == 'resolve' && 'resolve' || 'resolve-threads' }}
+          pr_number: ${{ needs.gate.outputs.pr_number }}
+          comment_id: ${{ needs.gate.outputs.comment_id }}
+          threads: ${{ needs.review.outputs.resolve_threads }} ${{ needs.chat.outputs.resolve_threads }}
+
   # /fix: Claude edits the PR branch (Edit/Write only, no shell) and the bot pushes a commit.
-  # The only job with contents: write. Same-repo PRs only.
+  # The only job besides threads with contents: write, and the only one that runs a model
+  # with it. Same-repo PRs only.
   fix:
     needs: gate
     if: needs.gate.outputs.action == 'fix'

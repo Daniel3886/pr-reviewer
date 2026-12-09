@@ -10,7 +10,7 @@ import { loadConfig } from './config.mjs';
 import { redactText } from './format.mjs';
 import { runModel } from './model.mjs';
 import { loadPr } from './review.mjs';
-import { loadThreads, mergeFindings, openFindings, resolveThread } from './findings.mjs';
+import { loadThreads, mergeFindings, openFindings, resolveOrDefer } from './findings.mjs';
 import { MAX_CHAT_FINDINGS, trackChatFindings, withTrackedLine } from './chat-findings.mjs';
 import { parseDiff } from './diff.mjs';
 import { refreshOpenBlock } from './walkthrough.mjs';
@@ -167,6 +167,7 @@ export async function runChat({ gh, repo, number, kind, reviewCommentId, questio
   }
 
   let resolvedThread = false;
+  const pendingThreads = [];
   let stateChanged = tracked.length > 0;
   if (post) {
     if (kind === 'thread') await gh.replyToReviewComment(repo, number, root.id, body);
@@ -176,7 +177,7 @@ export async function runChat({ gh, repo, number, kind, reviewCommentId, questio
     if (kind === 'thread' && output.resolve_thread) {
       const t = (await loadThreads(gh, repo, number).catch(() => new Map())).get(root.id);
       if (t && !t.isResolved) {
-        await resolveThread(gh, t.threadId).catch(() => {});
+        await resolveOrDefer(gh, t.threadId, pendingThreads);
         resolvedThread = true;
       }
       const id = root.body?.match(/<!-- prr:(f[0-9a-f]{8}) -->/)?.[1];
@@ -201,5 +202,5 @@ export async function runChat({ gh, repo, number, kind, reviewCommentId, questio
       await gh.updateComment(repo, current.id, embedState(visible, merged)).catch((e) => onStatus(`Could not update the walkthrough: ${e.message}`));
     }
   }
-  return { body, output, root, resolved, resolvedThread, learned, tracked };
+  return { body, output, root, resolved, resolvedThread, pendingThreads, learned, tracked };
 }

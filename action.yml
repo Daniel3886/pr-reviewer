@@ -6,7 +6,7 @@ branding:
 
 inputs:
   action:
-    description: "What to run: review, chat (reply in a review thread), ask (/ask), resolve (/review resolve) or fix (/fix)."
+    description: "What to run: review, chat (reply in a review thread), ask (/ask), resolve (/review resolve), resolve-threads (threads job) or fix (/fix)."
     default: review
   review_comment_id:
     description: Review comment that triggered a chat reply.
@@ -26,6 +26,9 @@ inputs:
   comment_id:
     description: Triggering comment id, for status reactions.
     default: ''
+  threads:
+    description: Space-separated review thread ids for resolve-threads (the review and chat jobs' resolve_threads output).
+    default: ''
   claude_code_oauth_token:
     description: Token from `claude setup-token` (uses your Claude Pro/Max plan). Needed for Claude models.
     required: false
@@ -42,10 +45,17 @@ inputs:
     description: npm version of @anthropic-ai/claude-code to install if it is not already present.
     default: latest
 
+outputs:
+  resolve_threads:
+    description: Review threads this job could not resolve without contents write. Pass them to the threads job.
+    value: ${{ steps.run.outputs.resolve_threads }}
+
 runs:
   using: composite
   steps:
     - name: Check out PR head
+      # Resolving threads needs no code, and that job holds a contents write token.
+      if: inputs.action != 'resolve' && inputs.action != 'resolve-threads'
       uses: actions/checkout@v4
       with:
         ref: refs/pull/${{ inputs.pr_number }}/head
@@ -61,6 +71,7 @@ runs:
         path: ${{ runner.temp }}/pr-review-checks
 
     - name: Run
+      id: run
       shell: bash
       run: node "$GITHUB_ACTION_PATH/src/main.mjs" review
       env:
@@ -69,6 +80,7 @@ runs:
         ACTION: ${{ inputs.action }}
         REVIEW_COMMENT_ID: ${{ inputs.review_comment_id }}
         COMMENT_ID: ${{ inputs.comment_id }}
+        THREADS: ${{ inputs.threads }}
         MODEL: ${{ inputs.model }}
         FOCUS: ${{ inputs.focus }}
         FULL: ${{ inputs.full }}
